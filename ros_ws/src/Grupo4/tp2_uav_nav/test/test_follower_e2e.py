@@ -53,7 +53,15 @@ def run_closed_loop_sim(
 
         cur_step = follower.current_step
         enforce_alt = cur_step.enforce_min_altitude if cur_step is not None else False
-        ev = safety.check(t, measured, wall, enforce_min_altitude=enforce_alt, expected_drones=plan.drone_names)
+        alt_drones = cur_step.get_altitude_drones() if cur_step is not None else []
+        ev = safety.check(
+            t,
+            measured,
+            wall,
+            enforce_min_altitude=enforce_alt,
+            expected_drones=plan.drone_names,
+            altitude_drones=alt_drones,
+        )
         if ev.triggered:
             follower.trigger_emergency()
 
@@ -66,11 +74,15 @@ def run_closed_loop_sim(
         gt = {nm: sim.states[nm].position.copy() for nm in plan.drone_names}
         for _, _, d in pairwise_distances(gt):
             all_pair_dists.append(d)
-            if out.in_formation:
+        if out.in_formation:
+            active_gt = {nm: gt[nm] for nm in out.active_drones}
+            for _, _, d in pairwise_distances(active_gt):
                 formation_dists.append(d)
 
         for nm, cmd in out.commands.items():
-            if cmd.action == 'emergency_land':
+            if cmd.action in ('emergency_land', 'land') and nm not in out.active_drones:
+                sim.set_land_cmd(nm, cfg.environment.z_min)
+            elif cmd.action == 'emergency_land':
                 sim.set_land_cmd(nm, cfg.environment.z_min)
             elif cfg.control.control_mode == 'position':
                 sim.set_position_cmd(nm, cmd.position)
@@ -167,3 +179,24 @@ def test_e2e_emergency_stop_triggers_land_all(fault_spec: str, expected_code: Em
     # Todas las aeronaves aterrizaron tras el E-stop
     for nm, p in res['final_positions'].items():
         assert p[2] <= 0.05, f'{nm} no aterrizo tras E-stop ({expected_code}): z={p[2]}'
+
+
+def test_e2e_progressive_join_1_to_2_to_3():
+    cfg = TP2Config()
+    cfg.mission.level = 3
+    cfg.mission.progressive_join = True
+    cfg.mission.origin_centroid = (-1.2, 0.0, 0.0)
+    cfg.mission.target_centroid = (1.2, 0.0, 1.0)
+    cfg.sim.position_noise_std = 0.0015
+    wall = WallWindowGeometry.from_pose((0.0, 0.0, 1.0), (0.0, 0.0, 0.0, 1.0), cfg.wall_window)
+
+    res = run_closed_loop_sim(cfg, wall, max_time=260.0)
+    assert res['completed'], f'Modo progresivo no completo; estop={res["emergency"]}'
+    assert not res['emergency'].triggered, f'E-stop inesperado: {res["emergency"].reason}'
+    assert res['dwell_max'] >= 1.98
+    assert cfg.formation.min_distance <= res['formation_min'] <= res['formation_max'] <= cfg.formation.max_distance
+    assert res['global_min_dist'] >= cfg.safety.min_inter_cf_distance + 0.05
+    for nm, orig in res['origins'].items():
+        final_p = res['final_positions'][nm]
+        assert final_p[2] <= 0.05
+        assert np.linalg.norm(final_p[:2] - orig[:2]) < 0.06

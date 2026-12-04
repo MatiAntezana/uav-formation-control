@@ -94,3 +94,44 @@ def test_planner_rotated_wall_se3():
                 assert d >= cfg.safety.min_inter_cf_distance + 0.05
                 if st.in_formation:
                     assert cfg.formation.min_distance <= d <= cfg.formation.max_distance
+
+
+def test_planner_progressive_join_1_to_2_to_3():
+    cfg = TP2Config()
+    cfg.mission.level = 3
+    cfg.mission.progressive_join = True
+    cfg.mission.origin_centroid = (-1.2, 0.0, 0.0)
+    cfg.mission.target_centroid = (1.2, 0.0, 1.0)
+    wall = WallWindowGeometry.from_pose((0.0, 0.0, 1.0), (0.0, 0.0, 0.0, 1.0), cfg.wall_window)
+
+    plan = MissionPlanner(cfg).plan(wall)
+    assert plan.crosses_wall
+
+    # Debe haber 3 despegues (1 por ronda) y 3 permanencias en OBJETIVO (1, 2 y 3 CFs)
+    takeoffs = [st for st in plan.steps if st.stage == MissionStage.TAKEOFF]
+    dwells = [st for st in plan.steps if st.stage == MissionStage.DWELL_TARGET]
+    assert [len(st.get_active_drones()) for st in takeoffs] == [1, 2, 3]
+    assert [len(st.get_active_drones()) for st in dwells] == [1, 2, 3]
+    assert plan.steps[-1].stage == MissionStage.LAND
+
+    for st in plan.steps:
+        active = st.get_active_drones()
+        alt_drones = st.get_altitude_drones()
+        for s in np.linspace(0.0, 1.0, 15):
+            pos, _, _ = st.evaluate(float(s))
+            for nm, p in pos.items():
+                assert is_within_environment(p, cfg.environment)
+                assert not wall.collides_with_wall(p)
+                if nm in alt_drones:
+                    assert p[2] >= cfg.mission.min_flight_altitude - 1e-6
+
+            # Nunca colisión ni downwash (ni siquiera sobre drones en tierra)
+            for a, b, d in pairwise_distances(pos):
+                assert d >= cfg.safety.min_inter_cf_distance + 0.05
+            assert check_downwash_violation(pos, cfg.safety.downwash_xy_radius, cfg.safety.downwash_z_delta) == []
+
+            # En formación, los drones activos respetan [0.25, 0.30] m
+            if st.in_formation:
+                active_pos = {nm: pos[nm] for nm in active}
+                for _, _, d in pairwise_distances(active_pos):
+                    assert cfg.formation.min_distance <= d <= cfg.formation.max_distance

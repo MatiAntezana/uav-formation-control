@@ -138,6 +138,7 @@ class SafetyMonitor:
         wall: Optional[WallWindowGeometry],
         enforce_min_altitude: bool = False,
         expected_drones: Optional[List[str]] = None,
+        altitude_drones: Optional[List[str]] = None,
     ) -> EmergencyEvent:
         """Ejecuta todas las comprobaciones de seguridad en orden de prioridad.
 
@@ -255,7 +256,10 @@ class SafetyMonitor:
         # 6. Mecanismo adicional: altura mínima en vuelo de crucero
         if enforce_min_altitude and safety_cfg.check_min_altitude_in_cruise:
             z_limit = self.cfg.mission.min_flight_altitude - safety_cfg.min_altitude_margin
+            alt_set = set(altitude_drones) if altitude_drones is not None else set(active_positions.keys())
             for name, pos in active_positions.items():
+                if name not in alt_set:
+                    continue
                 if pos[2] < z_limit:
                     return self._latch(
                         EmergencyCode.MIN_ALTITUDE_VIOLATION,

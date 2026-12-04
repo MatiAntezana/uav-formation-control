@@ -12,7 +12,7 @@ estricta [0.25, 0.30] m incluso ante inercia y perturbaciones:
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Dict, Optional
+from typing import Dict, List, Optional
 
 import numpy as np
 
@@ -47,6 +47,8 @@ class FollowerOutput:
     completed: bool
     commands: Dict[str, DroneCommand] = field(default_factory=dict)
     references: Dict[str, np.ndarray] = field(default_factory=dict)
+    active_drones: List[str] = field(default_factory=list)
+    altitude_drones: List[str] = field(default_factory=list)
 
 
 class FormationFollower:
@@ -139,13 +141,16 @@ class FormationFollower:
 
         cur = self.plan.steps[self.step_idx]
         ctrl = self.cfg.control
+        active_names = cur.get_active_drones()
+        active_set = set(active_names)
+        altitude_names = cur.get_altitude_drones()
 
         # Evaluamos referencia en el progreso actual s
         ref_pos, ref_vel, ref_acc = cur.evaluate(self.s)
 
-        # Error máximo de seguimiento entre todos los drones activos
+        # Error máximo de seguimiento entre los drones activos en este paso
         max_err = 0.0
-        for name in names:
+        for name in active_names:
             if name in positions:
                 err = float(np.linalg.norm(ref_pos[name] - positions[name]))
                 if err > max_err:
@@ -170,23 +175,35 @@ class FormationFollower:
 
         commands: Dict[str, DroneCommand] = {}
         for name in names:
+            if name not in active_set:
+                # Dron esperando en tierra para incorporarse en una ronda posterior
+                commands[name] = DroneCommand(
+                    name=name,
+                    position=ref_pos[name].copy(),
+                    velocity=np.zeros(3, dtype=float),
+                    acceleration=np.zeros(3, dtype=float),
+                    yaw=0.0,
+                    action='land',
+                )
+                continue
+
             p_meas = positions.get(name, ref_pos[name])
             pos_err = ref_pos[name] - p_meas
             v_ff = ref_vel[name] * sync_scale if self.s < 1.0 else np.zeros(3, dtype=float)
             v_cmd = v_ff + ctrl.kp_pos * pos_err
 
-            # Término de consenso inter-CF solo durante vuelo en formación
-            if cur.in_formation and len(names) >= 2 and name in cur.formation_offsets:
+            # Término de consenso inter-CF solo durante vuelo en formación entre drones activos
+            if cur.in_formation and len(active_names) >= 2 and name in cur.formation_offsets:
                 consensus = np.zeros(3, dtype=float)
                 oi = cur.formation_offsets[name]
-                for other in names:
+                for other in active_names:
                     if other == name or other not in positions or other not in cur.formation_offsets:
                         continue
                     oj = cur.formation_offsets[other]
                     actual_rel = positions[other] - p_meas
                     desired_rel = oj - oi
                     consensus += (actual_rel - desired_rel)
-                v_cmd = v_cmd + (ctrl.k_formation / max(len(names) - 1, 1)) * consensus
+                v_cmd = v_cmd + (ctrl.k_formation / max(len(active_names) - 1, 1)) * consensus
 
             speed = float(np.linalg.norm(v_cmd))
             if speed > v_limit:
@@ -196,7 +213,7 @@ class FormationFollower:
             p_set = p_meas + v_cmd * ctrl.position_lookahead_dt
             z_lo = (
                 self.cfg.mission.min_flight_altitude
-                if cur.enforce_min_altitude
+                if name in altitude_names
                 else self.cfg.environment.z_min
             )
             p_set = clamp_to_environment(p_set, self.cfg.environment, margin=0.02, z_min_override=z_lo)
@@ -218,13 +235,13 @@ class FormationFollower:
 
         self._step_started = True
 
-        # Condición de finalización del paso actual
+        # Condición de finalización del paso actual (evaluada sobre drones activos)
         reported_dwell = self.dwell_elapsed
         if self.s >= 1.0:
             if cur.is_landing:
                 all_arrived = all(
                     positions.get(n, cur.end_positions[n])[2] <= self.cfg.mission.landing_z_threshold
-                    for n in names
+                    for n in active_names
                 )
             elif cur.is_takeoff:
                 tol = self.cfg.mission.position_tolerance
@@ -232,7 +249,7 @@ class FormationFollower:
                 all_arrived = all(
                     float(np.linalg.norm(cur.end_positions[n] - positions.get(n, cur.end_positions[n]))) <= tol
                     and positions.get(n, cur.end_positions[n])[2] >= z_min
-                    for n in names
+                    for n in active_names
                 )
             else:
                 tol = self.cfg.mission.position_tolerance
@@ -247,14 +264,14 @@ class FormationFollower:
                 eff_tol = min(tol, 0.018) if entering_formation else tol
                 all_arrived = all(
                     float(np.linalg.norm(cur.end_positions[n] - positions.get(n, cur.end_positions[n]))) <= eff_tol
-                    for n in names
+                    for n in active_names
                 )
-                if all_arrived and entering_formation and len(names) >= 2:
+                if all_arrived and entering_formation and len(active_names) >= 2:
                     fcfg = self.cfg.formation
                     margin = 0.008
                     all_arrived = all(
                         (fcfg.min_distance + margin) <= d <= (fcfg.max_distance - margin)
-                        for _, _, d in pairwise_distances({n: positions.get(n, cur.end_positions[n]) for n in names})
+                        for _, _, d in pairwise_distances({n: positions.get(n, cur.end_positions[n]) for n in active_names})
                     )
 
             if all_arrived:
@@ -281,6 +298,8 @@ class FormationFollower:
             completed=self.completed,
             commands=commands,
             references={n: ref_pos[n].copy() for n in names},
+            active_drones=active_names,
+            altitude_drones=altitude_names,
         )
 
     def _advance_step(self) -> None:

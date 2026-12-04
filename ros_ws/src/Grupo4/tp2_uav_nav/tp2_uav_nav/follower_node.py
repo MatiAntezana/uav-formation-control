@@ -197,7 +197,7 @@ class FollowerNode(Node):
             self._last_stage = out.stage
             self.get_logger().info(
                 f'[Etapa {out.stage.value}] paso {out.step_index + 1}/{out.total_steps} | '
-                f'formacion={out.in_formation}'
+                f'activos={out.active_drones} | formacion={out.in_formation}'
             )
 
         self._publish_references(out.references)
@@ -210,6 +210,8 @@ class FollowerNode(Node):
             enforce_min_altitude=out.enforce_min_altitude,
             dwell_elapsed=out.dwell_elapsed,
             completed=out.completed,
+            active_drones=out.active_drones,
+            altitude_drones=out.altitude_drones,
         )
 
     def _publish_references(self, refs: Dict[str, np.ndarray]) -> None:
@@ -235,8 +237,14 @@ class FollowerNode(Node):
         enforce_min_altitude: bool,
         dwell_elapsed: float,
         completed: bool,
+        active_drones=None,
+        altitude_drones=None,
     ) -> None:
+        active_list = list(active_drones) if active_drones is not None else list(self.drone_names)
+        alt_list = list(altitude_drones) if altitude_drones is not None else (active_list if enforce_min_altitude else [])
+        active_poses = {k: v for k, v in self._poses.items() if k in active_list}
         pairs = {f'{a}-{b}': round(d, 4) for a, b, d in pairwise_distances(self._poses)}
+        active_pairs = {f'{a}-{b}': round(d, 4) for a, b, d in pairwise_distances(active_poses)}
         payload = {
             'stage': stage.value,
             'step_index': step_index,
@@ -244,10 +252,13 @@ class FollowerNode(Node):
             'progress': round(float(progress), 3),
             'in_formation': bool(in_formation),
             'enforce_min_altitude': bool(enforce_min_altitude),
+            'active_drones': active_list,
+            'altitude_drones': alt_list,
             'dwell_elapsed': round(float(dwell_elapsed), 3),
             'completed': bool(completed),
             'emergency_stop': bool(self._emergency_stop),
             'pairwise_distances': pairs,
+            'active_pairwise_distances': active_pairs,
         }
         msg = String()
         msg.data = json.dumps(payload)

@@ -52,6 +52,8 @@ def serialize_plan(plan: MissionPlan) -> str:
                 'enforce_min_altitude': bool(st.enforce_min_altitude),
                 'is_takeoff': bool(st.is_takeoff),
                 'is_landing': bool(st.is_landing),
+                'active_drones': st.get_active_drones(),
+                'altitude_drones': st.get_altitude_drones(),
             }
             for st in plan.steps
         ],
@@ -75,6 +77,8 @@ def deserialize_plan(raw_json: str, wall: WallWindowGeometry) -> MissionPlan:
             enforce_min_altitude=bool(st['enforce_min_altitude']),
             is_takeoff=bool(st['is_takeoff']),
             is_landing=bool(st['is_landing']),
+            active_drones=list(st['active_drones']) if 'active_drones' in st else None,
+            altitude_drones=list(st['altitude_drones']) if 'altitude_drones' in st else None,
         )
         for st in data['steps']
     ]
@@ -95,6 +99,7 @@ def load_node_config(node: Node) -> TP2Config:
     node.declare_parameter('backend', '')
     node.declare_parameter('wall_normal_axis', '')
     node.declare_parameter('control_mode', '')
+    node.declare_parameter('progressive_join', False)
 
     cfg_file = str(node.get_parameter('config_file').value)
     cfg = load_config(cfg_file) if cfg_file else TP2Config()
@@ -112,6 +117,8 @@ def load_node_config(node: Node) -> TP2Config:
     ctrl_mode = str(node.get_parameter('control_mode').value)
     if ctrl_mode:
         overrides['control.control_mode'] = ctrl_mode
+    if bool(node.get_parameter('progressive_join').value):
+        overrides['mission.progressive_join'] = True
 
     return apply_flat_overrides(cfg, overrides)
 
@@ -198,7 +205,7 @@ class PlannerNode(Node):
         plan_msg.data = serialize_plan(plan)
         self._plan_pub.publish(plan_msg)
 
-        sampled = plan.sample_paths(points_per_step=12)
+        sampled = plan.sample_paths(points_per_step=4)
         now_stamp = self.get_clock().now().to_msg()
         for name, pts in sampled.items():
             path_msg = RosPath()

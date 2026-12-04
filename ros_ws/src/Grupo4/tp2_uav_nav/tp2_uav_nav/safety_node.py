@@ -46,6 +46,7 @@ class SafetyNode(Node):
         self._wall: Optional[WallWindowGeometry] = None
         self._poses: Dict[str, np.ndarray] = {}
         self._enforce_min_altitude: bool = False
+        self._altitude_drones: Optional[list] = None
         self._mission_completed: bool = False
         self._armed: bool = False
         self._reported: bool = False
@@ -58,6 +59,9 @@ class SafetyNode(Node):
 
         self._estop_pub = self.create_publisher(Bool, self.cfg.topics.emergency_stop_topic, latched_qos)
         self._reason_pub = self.create_publisher(String, self.cfg.topics.emergency_reason_topic, latched_qos)
+        init_flag = Bool()
+        init_flag.data = False
+        self._estop_pub.publish(init_flag)
 
         self.create_subscription(
             PoseStamped, self.cfg.topics.wall_transform_topic, self._on_wall_transform, 10
@@ -114,6 +118,8 @@ class SafetyNode(Node):
         try:
             data = json.loads(msg.data)
             self._enforce_min_altitude = bool(data.get('enforce_min_altitude', False))
+            if 'altitude_drones' in data:
+                self._altitude_drones = list(data['altitude_drones'])
             self._mission_completed = bool(data.get('completed', False))
         except Exception:
             pass
@@ -167,6 +173,7 @@ class SafetyNode(Node):
             wall=self._wall,
             enforce_min_altitude=self._enforce_min_altitude,
             expected_drones=self.drone_names,
+            altitude_drones=self._altitude_drones,
         )
         if ev.triggered:
             self._handle_emergency(ev)

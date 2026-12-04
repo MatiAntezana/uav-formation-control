@@ -23,6 +23,7 @@ def generate_launch_description() -> LaunchDescription:
     backend = LaunchConfiguration('backend')
     wall_normal_axis = LaunchConfiguration('wall_normal_axis')
     control_mode = LaunchConfiguration('control_mode')
+    progressive_join = LaunchConfiguration('progressive_join')
     use_viz = LaunchConfiguration('viz')
 
     common_params = [{
@@ -31,6 +32,7 @@ def generate_launch_description() -> LaunchDescription:
         'backend': backend,
         'wall_normal_axis': wall_normal_axis,
         'control_mode': control_mode,
+        'progressive_join': progressive_join,
     }]
 
     return LaunchDescription([
@@ -39,6 +41,7 @@ def generate_launch_description() -> LaunchDescription:
         DeclareLaunchArgument('backend', default_value='', description='sim | crazyswarm2'),
         DeclareLaunchArgument('wall_normal_axis', default_value='', description='x | y | z'),
         DeclareLaunchArgument('control_mode', default_value='', description='velocity | position | full_state'),
+        DeclareLaunchArgument('progressive_join', default_value='false', description='true | false (incorporacion 1->2->3)'),
         DeclareLaunchArgument('viz', default_value='true', description='Lanzar viz_node para RViz2'),
         Node(
             package='tp2_uav_nav',

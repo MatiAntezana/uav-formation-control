@@ -17,6 +17,7 @@ Implementación completa en **ROS 2 Jazzy** del sistema de navegación autónoma
   - Nivel 2: 2 CFs en segmento horizontal de $0.275\text{ m}$ (coplanares en $Z$).
   - Nivel 3: 3 CFs en triángulo equilátero horizontal de lado $0.275\text{ m}$ (los 3 pares cumplen $d_{ij} = 0.275\text{ m} \in [0.25, 0.30]\text{ m}$ y ningún dron vuela debajo de otro).
   - Transiciones explícitas sin formación en despegue, aterrizaje y cruce por `VENTANA`.
+- **Modo de incorporación progresiva (`mission.progressive_join: true`)**: permite que despegue primero `cf1` solo (ida, permanencia `2 s` y vuelta), luego despegue `cf2` para unirse en formación de 2 (ida y vuelta), y finalmente despegue `cf3` para completar la formación de 3 (ida, vuelta y aterrizaje conjunto), manteniendo cero *downwash* incluso sobre los drones en tierra.
 - **Parametrización total**: cero valores fijos en el código (`config/params_sim.yaml` y `config/params_real.yaml`), incluyendo eje normal de $R_v$ (`x`/`y`/`z`), límites de `ENTORNO`, $\Delta_P$, $D_P$, $r_v$, remapping de tópicos y backend (`sim` / `crazyswarm2`).
 
 Ver arquitectura detallada (diagrama de nodos, tópicos, servicios y máquina de estados) en [docs/arquitectura.md](docs/arquitectura.md).
@@ -33,14 +34,14 @@ pixi run --frozen build
 pixi run --frozen test
 ```
 
-### Suite de pruebas (`26 casos`)
+### Suite de pruebas (`28 casos`)
 
 | Archivo | Casos | Qué valida |
 |---|---:|---|
 | `test_geometry.py` | 6 | Transformaciones $SE(3)$, normal parametrizable de $R_v$, colisión con pared vs ventana, geometría coplanar de formación $[0.25, 0.30]\text{ m}$, límites del entorno, anti-downwash y asignación óptima sin cruces. |
 | `test_safety.py` | 5 | Los 4 triggers obligatorios de E-stop (pared, entorno, timeout $> 0.2\text{ s}$, distancia $< 0.15\text{ m}$), *downwash*, altura mínima y enclavamiento (*latching*). |
-| `test_planner.py` | 5 | Planes completos de ida y vuelta para Niveles 1, 2 y 3, omisión de ventana en mismo sector y pared rotada arbitrariamente en $SE(3)$. |
-| `test_follower_e2e.py` | 8 | Simulación cerrada con inercia y ruido para Niveles 1, 2, 3, pared rotada 30° y los 4 escenarios de E-stop con aterrizaje global. |
+| `test_planner.py` | 6 | Planes completos de ida y vuelta para Niveles 1, 2 y 3, omisión de ventana en mismo sector, pared rotada arbitrariamente en $SE(3)$ e incorporación progresiva `1 -> 2 -> 3`. |
+| `test_follower_e2e.py` | 9 | Simulación cerrada con inercia y ruido para Niveles 1, 2, 3, pared rotada 30°, incorporación progresiva `1 -> 2 -> 3` y los 4 escenarios de E-stop con aterrizaje global. |
 | `test_ros_nodes.py` | 2 | Integración real `rclpy` entre `sim_node`, `planner_node`, `follower_node` y `safety_node`. |
 
 ---
@@ -75,9 +76,10 @@ Gráficos generados en `evidence/`:
 
 Terminal 1 (simulador + stack de navegación):
 ```bash
-pixi run --frozen sim-lvl1   # Nivel 1 (1 CF)
-pixi run --frozen sim-lvl2   # Nivel 2 (2 CFs en formación)
-pixi run --frozen sim-lvl3   # Nivel 3 (3 CFs en formación)
+pixi run --frozen sim-lvl1        # Nivel 1 (1 CF)
+pixi run --frozen sim-lvl2        # Nivel 2 (2 CFs en formación)
+pixi run --frozen sim-lvl3        # Nivel 3 (3 CFs en formación)
+pixi run --frozen sim-progressive # Incorporación progresiva: 1 CF -> +2do CF -> +3er CF (79 pasos)
 ```
 
 Terminal 2 (visualización 3D en RViz2):

@@ -72,6 +72,18 @@ class MissionStep:
     enforce_min_altitude: bool = True
     is_takeoff: bool = False
     is_landing: bool = False
+    active_drones: Optional[List[str]] = None
+    altitude_drones: Optional[List[str]] = None
+
+    def get_active_drones(self) -> List[str]:
+        if self.active_drones is not None:
+            return list(self.active_drones)
+        return list(self.start_positions.keys())
+
+    def get_altitude_drones(self) -> List[str]:
+        if self.altitude_drones is not None:
+            return list(self.altitude_drones)
+        return self.get_active_drones() if self.enforce_min_altitude else []
 
     def evaluate(self, s: float) -> Tuple[Dict[str, np.ndarray], Dict[str, np.ndarray], Dict[str, np.ndarray]]:
         """Evalúa posición, velocidad y aceleración en progreso normalizado s in [0, 1].
@@ -751,6 +763,9 @@ class MissionPlanner:
             if wall.collides_with_wall(orig):
                 raise ValueError(f'ORIGEN de {nm} colisiona con la PARED: {orig.tolist()}')
 
+        if self.cfg.mission.progressive_join and n >= 2:
+            return self._plan_progressive_join(wall, origins, target_centroid_raw)
+
         origin_centroid = np.mean(np.array([origins[k] for k in names]), axis=0)
         origin_sector = wall.sector(origin_centroid)
         target_sector = wall.sector(target_centroid_raw)
@@ -989,6 +1004,385 @@ class MissionPlanner:
             drone_names=names,
             origins=origins,
             target_centroid=c_goal,
+            wall=wall,
+            crosses_wall=crosses_wall,
+            steps=steps,
+        )
+
+    def _safe_centroid_away_from_grounded(
+        self,
+        desired: np.ndarray,
+        sector_sign: int,
+        wall: WallWindowGeometry,
+        r_form: float,
+        grounded_positions: Sequence[np.ndarray],
+        num_active: int,
+    ) -> np.ndarray:
+        """Ubica un centroide en el sector origen alejado en XY de los drones en tierra (cero downwash)."""
+        base = self._safe_formation_centroid(desired, sector_sign, wall, r_form)
+        if not grounded_positions:
+            return base
+
+        min_xy = self.cfg.safety.downwash_xy_radius + 0.18
+        offs = formation_offsets(num_active, self.cfg.formation)
+
+        def _clears_grounded(cand: np.ndarray) -> bool:
+            for o in offs:
+                slot = cand + o
+                for gp in grounded_positions:
+                    if float(np.linalg.norm(slot[:2] - gp[:2])) < min_xy:
+                        return False
+            return True
+
+        if _clears_grounded(base):
+            return base
+
+        # Desplazar hacia la ventana (manteniendo standoff de pared) y/o lateralmente lejos de grounded
+        toward_wall = -sector_sign * wall.normal.copy()
+        toward_wall[2] = 0.0
+        if np.linalg.norm(toward_wall) > 1e-6:
+            toward_wall /= np.linalg.norm(toward_wall)
+        else:
+            toward_wall = np.array([-sector_sign, 0.0, 0.0])
+
+        u_h = wall.tangent_u.copy()
+        u_h[2] = 0.0
+        u_h = u_h / np.linalg.norm(u_h) if np.linalg.norm(u_h) > 1e-6 else np.array([0.0, 1.0, 0.0])
+
+        best = base
+        best_score = -1.0
+        for fwd in (0.20, 0.35, 0.50, -0.25, 0.0):
+            for lat in (0.0, -0.25, 0.25, -0.45, 0.45, -0.65, 0.65):
+                cand = self._safe_formation_centroid(
+                    base + fwd * toward_wall + lat * u_h, sector_sign, wall, r_form
+                )
+                if _clears_grounded(cand):
+                    return cand
+                worst = min(
+                    float(np.linalg.norm((cand + o)[:2] - gp[:2]))
+                    for o in offs
+                    for gp in grounded_positions
+                )
+                if worst > best_score:
+                    best_score = worst
+                    best = cand
+        return best
+
+    def _lift_subset_steps(
+        self,
+        sub_steps: List[MissionStep],
+        active_names: List[str],
+        grounded_state: Dict[str, np.ndarray],
+        round_idx: int,
+    ) -> List[MissionStep]:
+        """Extiende pasos de un subconjunto activo fijando los drones en tierra en su ORIGEN."""
+        lifted: List[MissionStep] = []
+        for st in sub_steps:
+            sp = {k: v.copy() for k, v in st.start_positions.items()}
+            ep = {k: v.copy() for k, v in st.end_positions.items()}
+            for gname, gpos in grounded_state.items():
+                sp[gname] = gpos.copy()
+                ep[gname] = gpos.copy()
+            lifted.append(
+                MissionStep(
+                    stage=st.stage,
+                    description=f'[Ronda {round_idx}] {st.description}',
+                    start_positions=sp,
+                    end_positions=ep,
+                    duration=st.duration,
+                    in_formation=st.in_formation,
+                    formation_offsets={k: v.copy() for k, v in st.formation_offsets.items()},
+                    dwell_time=st.dwell_time,
+                    enforce_min_altitude=st.enforce_min_altitude,
+                    is_takeoff=st.is_takeoff,
+                    is_landing=st.is_landing,
+                    active_drones=list(active_names),
+                    altitude_drones=list(active_names) if st.enforce_min_altitude else [],
+                )
+            )
+        return lifted
+
+    def _plan_progressive_join(
+        self,
+        wall: WallWindowGeometry,
+        origins: Dict[str, np.ndarray],
+        target_centroid_raw: np.ndarray,
+    ) -> MissionPlan:
+        """Plan progresivo: ronda 1 (1 CF), ronda 2 (+2do CF en formación), ronda 3 (+3er CF en formación)."""
+        names = self.cfg.mission.active_drones
+        n = len(names)
+        origin_centroid_all = np.mean(np.array([origins[k] for k in names]), axis=0)
+        origin_sector = wall.sector(origin_centroid_all)
+        target_sector = wall.sector(target_centroid_raw)
+        crosses_wall = origin_sector != target_sector
+
+        z_takeoff = max(self.cfg.mission.takeoff_altitude, self.cfg.mission.min_flight_altitude)
+        z_cruise = max(self.cfg.mission.cruise_altitude, self.cfg.mission.min_flight_altitude)
+
+        steps: List[MissionStep] = []
+        full_state: Dict[str, np.ndarray] = {k: origins[k].copy() for k in names}
+        final_c_goal = target_centroid_raw.copy()
+
+        for k in range(1, n + 1):
+            active = names[:k]
+            prev_active = names[: k - 1]
+            grounded = names[k:]
+            joining = names[k - 1]
+            grounded_state = {g: origins[g].copy() for g in grounded}
+            grounded_pts = [origins[g] for g in grounded]
+
+            # 1. Despegue individual del dron que se incorpora (los ya en vuelo mantienen hover seguro)
+            takeoff_start = {nm: full_state[nm].copy() for nm in names}
+            takeoff_end = {nm: full_state[nm].copy() for nm in names}
+            takeoff_end[joining] = np.array([origins[joining][0], origins[joining][1], z_takeoff], dtype=float)
+            steps.append(
+                MissionStep(
+                    stage=MissionStage.TAKEOFF,
+                    description=f'[Ronda {k}] Despegue controlado de {joining} a {z_takeoff:.2f} m',
+                    start_positions=takeoff_start,
+                    end_positions=takeoff_end,
+                    duration=_min_jerk_duration(
+                        z_takeoff,
+                        self.cfg.control.takeoff_speed,
+                        self.cfg.control.max_acceleration,
+                        min_duration=1.0,
+                    ),
+                    in_formation=False,
+                    dwell_time=self.cfg.mission.takeoff_hold_time,
+                    enforce_min_altitude=(len(prev_active) > 0),
+                    is_takeoff=True,
+                    active_drones=list(active),
+                    altitude_drones=list(prev_active),
+                )
+            )
+            full_state = {nm: takeoff_end[nm].copy() for nm in names}
+
+            # 2. Subestado activo para la ronda k
+            sub_state = {nm: full_state[nm].copy() for nm in active}
+            r_form_k = formation_circumradius(k, self.cfg.formation) if k >= 2 else 0.0
+            active_orig_centroid = np.mean(np.array([origins[nm] for nm in active]), axis=0)
+            c_start_des = np.array([active_orig_centroid[0], active_orig_centroid[1], z_cruise], dtype=float)
+            c_start_k = self._safe_centroid_away_from_grounded(
+                c_start_des, origin_sector, wall, r_form_k, grounded_pts, k
+            )
+
+            sub_steps: List[MissionStep] = []
+            if k == 1:
+                d0 = active[0]
+                nxt = {d0: c_start_k.copy()}
+                sub_steps.append(
+                    MissionStep(
+                        stage=MissionStage.CRUISE_OUT_1,
+                        description=f'Ascenso a crucero ({d0})',
+                        start_positions={d0: sub_state[d0].copy()},
+                        end_positions=nxt,
+                        duration=_min_jerk_duration(
+                            _max_displacement(sub_state, nxt),
+                            self.cfg.control.max_velocity,
+                            self.cfg.control.max_acceleration,
+                        ),
+                        in_formation=False,
+                        enforce_min_altitude=True,
+                    )
+                )
+                sub_state = nxt
+                offsets_k = {d0: np.zeros(3, dtype=float)}
+            else:
+                raw_offs = formation_offsets(k, self.cfg.formation)
+                slots_start = [c_start_k + o for o in raw_offs]
+                assign_start, _ = optimal_slot_assignment(
+                    sub_state, slots_start, min_clearance=self.cfg.formation.transit_min_clearance
+                )
+                sub_steps.extend(
+                    self._make_transition_steps(
+                        stage=MissionStage.FORM_UP,
+                        description=f'Incorporacion de {joining} a formacion ({k} CFs)',
+                        current=sub_state,
+                        target=assign_start,
+                        v_max=self.cfg.control.max_velocity,
+                        wall=wall,
+                    )
+                )
+                sub_state = {nm: assign_start[nm].copy() for nm in active}
+                offsets_k = {nm: sub_state[nm] - c_start_k for nm in active}
+
+            c_goal_k = self._safe_formation_centroid(target_centroid_raw, target_sector, wall, r_form_k)
+            final_c_goal = c_goal_k
+
+            # 3. Ida hacia OBJETIVO (cruzando ventana si corresponde)
+            if not crosses_wall:
+                c_out, sub_state = self._plan_formation_cruise(
+                    stage=MissionStage.CRUISE_OUT_1,
+                    description=f'Ida hacia OBJETIVO ({k} CF)',
+                    start_positions=sub_state,
+                    start_centroid=c_start_k,
+                    goal_centroid=c_goal_k,
+                    offsets_by_drone=offsets_k,
+                    wall=wall,
+                    r_form=r_form_k,
+                )
+                sub_steps.extend(c_out)
+            else:
+                win_c = wall.safe_crossing_center(self.cfg.mission.min_flight_altitude, self.cfg.environment)
+                c_pre_des = win_c + (
+                    origin_sector * (wall.planning_standoff + r_form_k + self.cfg.formation.window_standoff_extra)
+                ) * wall.normal
+                c_pre_k = self._safe_centroid_away_from_grounded(
+                    c_pre_des, origin_sector, wall, r_form_k, grounded_pts, k
+                )
+
+                c1, sub_state = self._plan_formation_cruise(
+                    stage=MissionStage.CRUISE_OUT_1,
+                    description=f'Aproximacion a VENTANA ida ({k} CF)',
+                    start_positions=sub_state,
+                    start_centroid=c_start_k,
+                    goal_centroid=c_pre_k,
+                    offsets_by_drone=offsets_k,
+                    wall=wall,
+                    r_form=r_form_k,
+                )
+                sub_steps.extend(c1)
+
+                cross_out, sub_state, c_post_k, offsets_k = self._plan_window_crossing(
+                    unform_stage=MissionStage.UNFORM_OUT,
+                    cross_stage=MissionStage.WINDOW_CROSS_OUT,
+                    reform_stage=MissionStage.REFORM_OUT,
+                    current=sub_state,
+                    from_sector=origin_sector,
+                    wall=wall,
+                    r_form=r_form_k,
+                )
+                sub_steps.extend(cross_out)
+
+                c2, sub_state = self._plan_formation_cruise(
+                    stage=MissionStage.CRUISE_OUT_2,
+                    description=f'Navegacion hacia OBJETIVO ({k} CF)',
+                    start_positions=sub_state,
+                    start_centroid=c_post_k,
+                    goal_centroid=c_goal_k,
+                    offsets_by_drone=offsets_k,
+                    wall=wall,
+                    r_form=r_form_k,
+                )
+                sub_steps.extend(c2)
+
+            # 4. Permanencia estable 2.0 s en OBJETIVO
+            sub_steps.append(
+                MissionStep(
+                    stage=MissionStage.DWELL_TARGET,
+                    description=f'Permanencia estable en OBJETIVO ({k} CF, {self.cfg.mission.dwell_time:.1f} s)',
+                    start_positions={nm: sub_state[nm].copy() for nm in active},
+                    end_positions={nm: sub_state[nm].copy() for nm in active},
+                    duration=0.05,
+                    in_formation=(k >= 2),
+                    formation_offsets={nm: offsets_k[nm].copy() for nm in active} if k >= 2 else {},
+                    dwell_time=float(self.cfg.mission.dwell_time),
+                    enforce_min_altitude=True,
+                )
+            )
+
+            # 5. Retorno hacia sector ORIGEN (cruzando ventana si corresponde)
+            if not crosses_wall:
+                r_all, sub_state = self._plan_formation_cruise(
+                    stage=MissionStage.CRUISE_RET_1,
+                    description=f'Retorno hacia sector ORIGEN ({k} CF)',
+                    start_positions=sub_state,
+                    start_centroid=c_goal_k,
+                    goal_centroid=c_start_k,
+                    offsets_by_drone=offsets_k,
+                    wall=wall,
+                    r_form=r_form_k,
+                )
+                sub_steps.extend(r_all)
+            else:
+                win_c = wall.safe_crossing_center(self.cfg.mission.min_flight_altitude, self.cfg.environment)
+                c_ret_pre_des = win_c + (
+                    target_sector * (wall.planning_standoff + r_form_k + self.cfg.formation.window_standoff_extra)
+                ) * wall.normal
+                c_ret_pre_k = self._safe_formation_centroid(c_ret_pre_des, target_sector, wall, r_form_k)
+
+                r1, sub_state = self._plan_formation_cruise(
+                    stage=MissionStage.CRUISE_RET_1,
+                    description=f'Aproximacion a VENTANA retorno ({k} CF)',
+                    start_positions=sub_state,
+                    start_centroid=c_goal_k,
+                    goal_centroid=c_ret_pre_k,
+                    offsets_by_drone=offsets_k,
+                    wall=wall,
+                    r_form=r_form_k,
+                )
+                sub_steps.extend(r1)
+
+                cross_ret, sub_state, c_ret_post_k, offsets_k = self._plan_window_crossing(
+                    unform_stage=MissionStage.UNFORM_RET,
+                    cross_stage=MissionStage.WINDOW_CROSS_RET,
+                    reform_stage=MissionStage.REFORM_RET,
+                    current=sub_state,
+                    from_sector=target_sector,
+                    wall=wall,
+                    r_form=r_form_k,
+                )
+                sub_steps.extend(cross_ret)
+
+                # Punto de espera seguro lejos del próximo dron a despegar
+                c_hold_k = self._safe_centroid_away_from_grounded(
+                    c_start_k, origin_sector, wall, r_form_k, grounded_pts, k
+                )
+                r2, sub_state = self._plan_formation_cruise(
+                    stage=MissionStage.CRUISE_RET_2,
+                    description=f'Retorno a espera en sector ORIGEN ({k} CF)',
+                    start_positions=sub_state,
+                    start_centroid=c_ret_post_k,
+                    goal_centroid=c_hold_k,
+                    offsets_by_drone=offsets_k,
+                    wall=wall,
+                    r_form=r_form_k,
+                )
+                sub_steps.extend(r2)
+
+            steps.extend(self._lift_subset_steps(sub_steps, active, grounded_state, k))
+            for nm in active:
+                full_state[nm] = sub_state[nm].copy()
+
+        # 6. Al completar la última ronda (N drones), posicionamiento a 0.50 m sobre cada ORIGEN y aterrizaje
+        takeoff_hover_all = {
+            nm: np.array([origins[nm][0], origins[nm][1], z_takeoff], dtype=float) for nm in names
+        }
+        break_steps = self._make_transition_steps(
+            stage=MissionStage.BREAK_FOR_LAND,
+            description=f'Posicionamiento a {z_takeoff:.2f} m sobre ORIGEN (sin formacion)',
+            current=full_state,
+            target=takeoff_hover_all,
+            v_max=self.cfg.control.max_velocity,
+            wall=wall,
+            enforce_min_altitude=True,
+        )
+        steps.extend(break_steps)
+
+        steps.append(
+            MissionStep(
+                stage=MissionStage.LAND,
+                description='Aterrizaje controlado en ORIGEN',
+                start_positions={nm: takeoff_hover_all[nm].copy() for nm in names},
+                end_positions={nm: origins[nm].copy() for nm in names},
+                duration=_min_jerk_duration(
+                    z_takeoff,
+                    self.cfg.control.landing_speed,
+                    self.cfg.control.max_acceleration,
+                    min_duration=1.0,
+                ),
+                in_formation=False,
+                enforce_min_altitude=False,
+                is_landing=True,
+                active_drones=list(names),
+                altitude_drones=[],
+            )
+        )
+
+        return MissionPlan(
+            drone_names=names,
+            origins=origins,
+            target_centroid=final_c_goal,
             wall=wall,
             crosses_wall=crosses_wall,
             steps=steps,

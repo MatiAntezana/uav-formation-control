@@ -63,6 +63,7 @@ class MissionConfig:
     position_tolerance: float = 0.035     # Tolerancia de llegada a waypoint / objetivo [m]
     landing_z_threshold: float = 0.05     # Altura a partir de la cual se considera aterrizado [m]
     auto_start: bool = True               # Iniciar misión automáticamente al recibir poses + T_v
+    progressive_join: bool = False        # Modo progresivo: 1 CF -> suma 2do -> suma 3ro en ciclos sucesivos
 
     @property
     def active_drones(self) -> List[str]:

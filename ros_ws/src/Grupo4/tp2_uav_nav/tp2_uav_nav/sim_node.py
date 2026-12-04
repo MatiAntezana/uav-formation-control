@@ -229,6 +229,7 @@ class SimNode(Node):
         self.create_subscription(String, '/sim/inject_fault', self._on_fault, 10)
 
         self._sim_dt = 1.0 / max(self.cfg.sim.rate_hz, 10.0)
+        self._pose_tick = 0
         self.create_timer(self._sim_dt, self._on_sim_step)
         self.create_timer(1.0 / max(self.cfg.sim.pose_publish_hz, 5.0), self._on_publish_poses)
         self.create_timer(1.0 / max(self.cfg.sim.wall_publish_hz, 1.0), self._on_publish_wall)
@@ -248,6 +249,8 @@ class SimNode(Node):
     def _on_publish_poses(self) -> None:
         now_msg = self.get_clock().now().to_msg()
         measured = self.sim.measured_positions(add_noise=True)
+        self._pose_tick += 1
+        publish_tf = (self._pose_tick % 2 == 0)
         for name, pos in measured.items():
             msg = PoseStamped()
             msg.header.stamp = now_msg
@@ -256,14 +259,15 @@ class SimNode(Node):
             msg.pose.orientation.w = 1.0
             self._pose_pubs[name].publish(msg)
 
-            tf_msg = TransformStamped()
-            tf_msg.header = msg.header
-            tf_msg.child_frame_id = name
-            tf_msg.transform.translation.x, tf_msg.transform.translation.y, tf_msg.transform.translation.z = (
-                map(float, pos)
-            )
-            tf_msg.transform.rotation.w = 1.0
-            self._tf_broadcaster.sendTransform(tf_msg)
+            if publish_tf:
+                tf_msg = TransformStamped()
+                tf_msg.header = msg.header
+                tf_msg.child_frame_id = name
+                tf_msg.transform.translation.x, tf_msg.transform.translation.y, tf_msg.transform.translation.z = (
+                    map(float, pos)
+                )
+                tf_msg.transform.rotation.w = 1.0
+                self._tf_broadcaster.sendTransform(tf_msg)
 
     def _on_publish_wall(self) -> None:
         now_msg = self.get_clock().now().to_msg()
