@@ -1,0 +1,110 @@
+{
+  "missions": [
+    {
+      "scenario": "Nivel_1_1CF",
+      "level": 1,
+      "completed": true,
+      "duration_sec": 33.5,
+      "dwell_sec": 2.0,
+      "min_cruise_z_m": 0.5047,
+      "formation_dist_min_m": null,
+      "formation_dist_max_m": null,
+      "emergency_triggered": false,
+      "emergency_code": "NONE",
+      "emergency_reason": ""
+    },
+    {
+      "scenario": "Nivel_2_2CF_Formacion",
+      "level": 2,
+      "completed": true,
+      "duration_sec": 75.46,
+      "dwell_sec": 2.0,
+      "min_cruise_z_m": 0.5048,
+      "formation_dist_min_m": 0.2727,
+      "formation_dist_max_m": 0.283,
+      "emergency_triggered": false,
+      "emergency_code": "NONE",
+      "emergency_reason": ""
+    },
+    {
+      "scenario": "Nivel_3_3CF_Formacion",
+      "level": 3,
+      "completed": true,
+      "duration_sec": 84.22,
+      "dwell_sec": 2.0,
+      "min_cruise_z_m": 0.5051,
+      "formation_dist_min_m": 0.2565,
+      "formation_dist_max_m": 0.279,
+      "emergency_triggered": false,
+      "emergency_code": "NONE",
+      "emergency_reason": ""
+    },
+    {
+      "scenario": "Nivel_3_Pared_Rotada_30deg",
+      "level": 3,
+      "completed": true,
+      "duration_sec": 97.84,
+      "dwell_sec": 2.0,
+      "min_cruise_z_m": 0.5049,
+      "formation_dist_min_m": 0.2622,
+      "formation_dist_max_m": 0.2772,
+      "emergency_triggered": false,
+      "emergency_code": "NONE",
+      "emergency_reason": ""
+    }
+  ],
+  "estop_tests": [
+    {
+      "scenario": "EStop_Wall_Collision",
+      "level": 2,
+      "completed": false,
+      "duration_sec": 6.3,
+      "dwell_sec": 0.0,
+      "min_cruise_z_m": null,
+      "formation_dist_min_m": null,
+      "formation_dist_max_m": null,
+      "emergency_triggered": true,
+      "emergency_code": "WALL_COLLISION",
+      "emergency_reason": "cf1 colisiono con la PARED en p=(-0.001, 0.652, 0.999) m (|s|=0.001 m, r_ventana=0.652 m >= r_v=0.350 m)."
+    },
+    {
+      "scenario": "EStop_Out_Of_Bounds",
+      "level": 2,
+      "completed": false,
+      "duration_sec": 4.72,
+      "dwell_sec": 0.0,
+      "min_cruise_z_m": null,
+      "formation_dist_min_m": null,
+      "formation_dist_max_m": null,
+      "emergency_triggered": true,
+      "emergency_code": "OUT_OF_BOUNDS",
+      "emergency_reason": "cf1 salio del ENTORNO en p=(2.149, -0.198, 0.524) m; limites X=[-2.0,2.0], Y=[-2.0,2.0], Z=[0.0,2.0]."
+    },
+    {
+      "scenario": "EStop_Pose_Timeout",
+      "level": 2,
+      "completed": false,
+      "duration_sec": 4.9,
+      "dwell_sec": 0.0,
+      "min_cruise_z_m": null,
+      "formation_dist_min_m": null,
+      "formation_dist_max_m": null,
+      "emergency_triggered": true,
+      "emergency_code": "POSE_TIMEOUT",
+      "emergency_reason": "Sin registro de pose de cf2 durante 0.200 s (limite 0.20 s)."
+    },
+    {
+      "scenario": "EStop_Inter_CF",
+      "level": 2,
+      "completed": false,
+      "duration_sec": 4.72,
+      "dwell_sec": 0.0,
+      "min_cruise_z_m": null,
+      "formation_dist_min_m": null,
+      "formation_dist_max_m": null,
+      "emergency_triggered": true,
+      "emergency_code": "INTER_CF_COLLISION",
+      "emergency_reason": "Distancia critica entre cf1 y cf2: 0.079 m < 0.15 m."
+    }
+  ]
+}

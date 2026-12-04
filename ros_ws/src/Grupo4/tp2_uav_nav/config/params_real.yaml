@@ -1,0 +1,97 @@
+# Configuración base para vuelos reales con Crazyflie en laboratorio (TP2).
+# Ajustar los nombres de tópicos, backend, wall_normal_axis y geometría según los
+# parámetros entregados por la cátedra al momento del turno de vuelo.
+
+environment:
+  x_min: -2.0
+  x_max: 2.0
+  y_min: -2.0
+  y_max: 2.0
+  z_min: 0.0
+  z_max: 2.0
+  planning_margin: 0.22
+
+wall_window:
+  wall_thickness: 0.10          # Ajustar Delta_P en turno real
+  wall_clearance: 0.25          # Ajustar D_P en turno real
+  window_radius: 0.35           # Ajustar r_v en turno real
+  window_safety_margin: 0.10
+  wall_normal_axis: "x"         # Cambiar a "y" o "z" según convención de R_v del framework
+  cf_collision_radius: 0.055
+  default_window_xyz: [0.0, 0.0, 1.0]
+  default_window_quat_xyzw: [0.0, 0.0, 0.0, 1.0]
+
+mission:
+  level: 1                      # Comenzar con Nivel 1, luego 2 y 3
+  drone_names: ["cf1", "cf2", "cf3"]
+  min_flight_altitude: 0.50
+  takeoff_altitude: 0.52
+  cruise_altitude: 0.90
+  dwell_time: 2.0
+  takeoff_hold_time: 0.6
+  use_initial_pose_as_origin: true   # Captura ORIGEN real desde la odometría inicial en piso
+  origin_centroid: [-1.10, 0.0, 0.0]
+  target_centroid: [1.10, 0.0, 0.90]
+  ground_spacing: 0.45
+  position_tolerance: 0.045
+  landing_z_threshold: 0.06
+  auto_start: false             # En laboratorio iniciar explícitamente vía /tp2/start_mission
+
+formation:
+  min_distance: 0.25
+  max_distance: 0.30
+  nominal_distance: 0.275
+  heading_rad: 0.0
+  queue_lateral_spacing: 0.40
+  window_standoff_extra: 0.15
+  transit_min_clearance: 0.25
+
+control:
+  rate_hz: 30.0
+  control_mode: "position"      # En Crazyflie real suele preferirse "position" o "full_state"
+  max_velocity: 0.35
+  formation_max_velocity: 0.25
+  window_max_velocity: 0.25
+  takeoff_speed: 0.25
+  landing_speed: 0.22
+  max_acceleration: 0.40
+  kp_pos: 2.0
+  k_formation: 1.8
+  k_sync: 16.0
+  sync_deadband: 0.015
+  position_lookahead_dt: 0.12
+
+safety:
+  rate_hz: 50.0
+  pose_timeout_sec: 0.20
+  tv_timeout_sec: 0.0
+  min_inter_cf_distance: 0.15
+  check_downwash: true
+  downwash_xy_radius: 0.20
+  downwash_z_delta: 0.08
+  check_min_altitude_in_cruise: true
+  min_altitude_margin: 0.06
+  wall_collision_margin: 0.01
+
+topics:
+  frame_id: "world"
+  pose_topic_template: "/{name}/pose"         # Remapear según el framework de prueba
+  wall_transform_topic: "/wall/transform"     # Remapear al tópico de T_v del laboratorio
+  cmd_velocity_topic_template: "/{name}/cmd_velocity_world"
+  cmd_position_topic_template: "/{name}/cmd_position"
+  cmd_takeoff_topic_template: "/{name}/cmd_takeoff"
+  cmd_land_topic_template: "/{name}/cmd_land"
+  emergency_stop_topic: "/tp2/emergency_stop"
+  emergency_reason_topic: "/tp2/emergency_reason"
+  mission_status_topic: "/tp2/mission_status"
+  reference_topic: "/tp2/references"
+  backend: "crazyswarm2"
+
+sim:
+  rate_hz: 100.0
+  pose_publish_hz: 50.0
+  wall_publish_hz: 10.0
+  tau_velocity: 0.10
+  max_speed: 1.0
+  position_noise_std: 0.0
+  seed: 42

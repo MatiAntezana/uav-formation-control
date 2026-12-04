@@ -1,0 +1,38 @@
+[workspace]
+name = "Advance-Robotics-tp2"
+channels = [
+  "https://prefix.dev/robostack-jazzy",
+  "https://prefix.dev/conda-forge",
+]
+platforms = ["osx-arm64"]
+
+[dependencies]
+ros-jazzy-desktop = "*"
+ros-jazzy-ros-gz-sim = "*"
+ros-jazzy-ros-gz-bridge = "*"
+ros-jazzy-ros-gz-image = "*"
+ros-jazzy-turtlebot3-msgs = "*"
+ros-jazzy-turtlebot3-teleop = "*"
+ros-dev-tools = "*"
+colcon-common-extensions = "*"
+cmake = "*"
+ninja = "*"
+pkg-config = "*"
+ros-jazzy-tf-transformations = ">=1.1.1,<2"
+open3d = ">=0.19.0,<0.20"
+ros-jazzy-joy = ">=3.3.0,<4"
+ros-jazzy-teleop-twist-joy = ">=2.6.5,<3"
+
+[activation]
+scripts = ["pixi-activate.sh"]
+
+[tasks]
+build = "bash -c 'cd ros_ws && python -m colcon build'"
+sim = "bash -c 'python \"$CONDA_PREFIX/bin/ros2\" launch tp2_uav_nav sim.launch.py'"
+sim-lvl1 = "bash -c 'python \"$CONDA_PREFIX/bin/ros2\" launch tp2_uav_nav sim.launch.py level:=1'"
+sim-lvl2 = "bash -c 'python \"$CONDA_PREFIX/bin/ros2\" launch tp2_uav_nav sim.launch.py level:=2'"
+sim-lvl3 = "bash -c 'python \"$CONDA_PREFIX/bin/ros2\" launch tp2_uav_nav sim.launch.py level:=3'"
+mission = "bash -c 'python \"$CONDA_PREFIX/bin/ros2\" launch tp2_uav_nav mission.launch.py'"
+rviz = "rviz2 -d ros_ws/install/tp2_uav_nav/share/tp2_uav_nav/config/tp2_view.rviz"
+validate = "python scripts/validate_mission.py"
+test = "env ROS_DOMAIN_ID=44 PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python -m pytest ros_ws/src/Grupo4/tp2_uav_nav/test -v"

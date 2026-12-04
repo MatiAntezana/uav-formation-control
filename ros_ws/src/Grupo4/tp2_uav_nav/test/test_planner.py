@@ -1,0 +1,96 @@
+"""Tests del generador de trayectorias para Niveles 1, 2 y 3, pared rotada y mismo sector."""
+
+import numpy as np
+import pytest
+
+from tp2_uav_nav.config_model import TP2Config
+from tp2_uav_nav.geometry import (
+    WallWindowGeometry,
+    check_downwash_violation,
+    is_within_environment,
+    pairwise_distances,
+    yaw_to_quat_xyzw,
+)
+from tp2_uav_nav.planner import MissionPlanner, MissionStage
+
+
+@pytest.mark.parametrize('level', [1, 2, 3])
+def test_planner_generates_valid_round_trip_crossing_wall(level: int):
+    cfg = TP2Config()
+    cfg.mission.level = level
+    cfg.mission.origin_centroid = (-1.2, 0.0, 0.0)
+    cfg.mission.target_centroid = (1.2, 0.0, 1.0)
+    wall = WallWindowGeometry.from_pose((0.0, 0.0, 1.0), (0.0, 0.0, 0.0, 1.0), cfg.wall_window)
+
+    plan = MissionPlanner(cfg).plan(wall)
+    assert plan.crosses_wall
+    assert plan.steps[0].stage == MissionStage.TAKEOFF
+    assert plan.steps[-1].stage == MissionStage.LAND
+    assert any(st.stage == MissionStage.DWELL_TARGET and st.dwell_time == 2.0 for st in plan.steps)
+    assert any(st.stage == MissionStage.WINDOW_CROSS_OUT for st in plan.steps)
+    assert any(st.stage == MissionStage.WINDOW_CROSS_RET for st in plan.steps)
+
+    # Verificar restricciones sobre TODA la trayectoria planeada
+    for st in plan.steps:
+        # No debe volar en formación durante despegue, aterrizaje ni cruce por ventana
+        if st.stage in (
+            MissionStage.TAKEOFF,
+            MissionStage.LAND,
+            MissionStage.WINDOW_CROSS_OUT,
+            MissionStage.WINDOW_CROSS_RET,
+        ):
+            assert not st.in_formation
+
+        for s in np.linspace(0.0, 1.0, 21):
+            pos, _, _ = st.evaluate(float(s))
+            for nm, p in pos.items():
+                assert is_within_environment(p, cfg.environment), f'{nm} fuera de entorno en {st.stage}: {p}'
+                assert not wall.collides_with_wall(p), f'{nm} colisiona pared en {st.stage}: {p}'
+                if st.enforce_min_altitude:
+                    assert p[2] >= cfg.mission.min_flight_altitude - 1e-6
+
+            # Nunca violar distancia de emergencia ni downwash
+            for a, b, d in pairwise_distances(pos):
+                assert d >= cfg.safety.min_inter_cf_distance + 0.05, (
+                    f'Distancia baja en {st.stage} ({st.description}): {a}-{b}={d:.3f} m'
+                )
+                if st.in_formation:
+                    assert cfg.formation.min_distance <= d <= cfg.formation.max_distance, (
+                        f'Formacion violada en {st.stage}: {a}-{b}={d:.3f} m'
+                    )
+            assert check_downwash_violation(pos, cfg.safety.downwash_xy_radius, cfg.safety.downwash_z_delta) == []
+
+
+def test_planner_same_sector_skips_window():
+    cfg = TP2Config()
+    cfg.mission.level = 3
+    cfg.mission.origin_centroid = (-1.3, -0.8, 0.0)
+    cfg.mission.target_centroid = (-1.1, 0.9, 0.9)
+    wall = WallWindowGeometry.from_pose((0.0, 0.0, 1.0), (0.0, 0.0, 0.0, 1.0), cfg.wall_window)
+
+    plan = MissionPlanner(cfg).plan(wall)
+    assert not plan.crosses_wall
+    assert not any(st.stage == MissionStage.WINDOW_CROSS_OUT for st in plan.steps)
+    assert any(st.stage == MissionStage.DWELL_TARGET for st in plan.steps)
+
+
+def test_planner_rotated_wall_se3():
+    cfg = TP2Config()
+    cfg.mission.level = 3
+    q = yaw_to_quat_xyzw(np.deg2rad(35.0))
+    wall = WallWindowGeometry.from_pose((0.1, -0.1, 0.95), q, cfg.wall_window)
+    cfg.mission.origin_centroid = (-1.1, -0.7, 0.0)
+    cfg.mission.target_centroid = (1.1, 0.7, 0.95)
+
+    plan = MissionPlanner(cfg).plan(wall)
+    assert plan.crosses_wall
+    for st in plan.steps:
+        for s in np.linspace(0.0, 1.0, 15):
+            pos, _, _ = st.evaluate(float(s))
+            for p in pos.values():
+                assert is_within_environment(p, cfg.environment)
+                assert not wall.collides_with_wall(p)
+            for _, _, d in pairwise_distances(pos):
+                assert d >= cfg.safety.min_inter_cf_distance + 0.05
+                if st.in_formation:
+                    assert cfg.formation.min_distance <= d <= cfg.formation.max_distance

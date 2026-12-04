@@ -1,0 +1,96 @@
+# Configuración de simulación TP2 — Sistema de navegación autónoma y vuelo en formación (Crazyflie)
+# Todas las variables físicas, geométricas, de misión y seguridad están parametrizadas.
+
+environment:
+  x_min: -2.0
+  x_max: 2.0
+  y_min: -2.0
+  y_max: 2.0
+  z_min: 0.0
+  z_max: 2.0
+  planning_margin: 0.18
+
+wall_window:
+  wall_thickness: 0.10          # Delta_P [m]
+  wall_clearance: 0.25          # D_P [m] distancia mínima respecto del plano de la PARED
+  window_radius: 0.35           # r_v [m] radio de la abertura cilíndrica VENTANA
+  window_safety_margin: 0.08    # Margen radial interno al cruzar la ventana [m]
+  wall_normal_axis: "x"         # Eje local de R_v que representa la normal ('x', 'y', 'z')
+  cf_collision_radius: 0.05     # Radio físico de colisión del Crazyflie [m]
+  default_window_xyz: [0.0, 0.0, 1.0]
+  default_window_quat_xyzw: [0.0, 0.0, 0.0, 1.0]
+
+mission:
+  level: 3                      # 1: 1 CF | 2: 2 CFs | 3: 3 CFs (sobrescribible por launch arg)
+  drone_names: ["cf1", "cf2", "cf3"]
+  min_flight_altitude: 0.50     # Altura mínima de vuelo [m]
+  takeoff_altitude: 0.52        # Altura objetivo de despegue (>= 0.50 m garantizado ante ruido) [m]
+  cruise_altitude: 1.00         # Altura nominal de crucero [m]
+  dwell_time: 2.0               # Permanencia estable en OBJETIVO [s]
+  takeoff_hold_time: 0.4        # Estabilización breve al finalizar el despegue [s]
+  use_initial_pose_as_origin: false
+  origin_centroid: [-1.20, 0.0, 0.0]
+  target_centroid: [1.20, 0.0, 1.00]
+  ground_spacing: 0.40          # Separación en piso al autogenerar orígenes (> 0.30 m)
+  position_tolerance: 0.035     # Tolerancia de llegada [m]
+  landing_z_threshold: 0.05     # Umbral de aterrizaje [m]
+  auto_start: true
+
+formation:
+  min_distance: 0.25            # Distancia mínima exigida entre CF en formación [m]
+  max_distance: 0.30            # Distancia máxima exigida entre CF en formación [m]
+  nominal_distance: 0.275       # Distancia nominal objetivo (centro de banda) [m]
+  heading_rad: 0.0              # Orientación horizontal base de la formación [rad]
+  queue_lateral_spacing: 0.38   # Separación lateral en cola pre/post ventana [m]
+  window_standoff_extra: 0.12   # Margen adicional de staging respecto a la pared [m]
+  transit_min_clearance: 0.24   # Separación mínima de segmentos en transiciones [m]
+
+control:
+  rate_hz: 50.0
+  control_mode: "velocity"      # "velocity" | "position" | "full_state" | "go_to"
+  max_velocity: 0.50
+  formation_max_velocity: 0.38
+  window_max_velocity: 0.38
+  takeoff_speed: 0.35
+  landing_speed: 0.30
+  max_acceleration: 0.65
+  kp_pos: 2.8
+  k_formation: 2.4
+  k_sync: 14.0
+  sync_deadband: 0.012
+  position_lookahead_dt: 0.10
+
+safety:
+  rate_hz: 50.0
+  pose_timeout_sec: 0.20        # E-stop si no llega pose durante > 0.20 s
+  tv_timeout_sec: 0.0           # 0.0 = T_v puede ser estática (publicada al inicio)
+  min_inter_cf_distance: 0.15   # E-stop si distancia entre cualquier par < 0.15 m
+  check_downwash: true
+  downwash_xy_radius: 0.18
+  downwash_z_delta: 0.08
+  check_min_altitude_in_cruise: true
+  min_altitude_margin: 0.05
+  wall_collision_margin: 0.0
+
+topics:
+  frame_id: "world"
+  pose_topic_template: "/{name}/pose"
+  wall_transform_topic: "/wall/transform"
+  cmd_velocity_topic_template: "/{name}/cmd_velocity"
+  cmd_position_topic_template: "/{name}/cmd_position"
+  cmd_takeoff_topic_template: "/{name}/cmd_takeoff"
+  cmd_land_topic_template: "/{name}/cmd_land"
+  emergency_stop_topic: "/tp2/emergency_stop"
+  emergency_reason_topic: "/tp2/emergency_reason"
+  mission_status_topic: "/tp2/mission_status"
+  reference_topic: "/tp2/references"
+  backend: "sim"
+
+sim:
+  rate_hz: 100.0
+  pose_publish_hz: 50.0
+  wall_publish_hz: 10.0
+  tau_velocity: 0.10
+  max_speed: 1.2
+  position_noise_std: 0.002
+  seed: 42
