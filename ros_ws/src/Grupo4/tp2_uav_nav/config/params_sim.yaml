@@ -24,10 +24,10 @@ mission:
   level: 3                      # 1: 1 CF | 2: 2 CFs | 3: 3 CFs (sobrescribible por launch arg)
   drone_names: ["cf1", "cf2", "cf3"]
   min_flight_altitude: 0.50     # Altura mínima de vuelo [m]
-  takeoff_altitude: 0.52        # Altura objetivo de despegue (>= 0.50 m garantizado ante ruido) [m]
+  takeoff_altitude: 0.54        # Altura objetivo de despegue (>= 0.50 m incluso frenando rápido) [m]
   cruise_altitude: 1.00         # Altura nominal de crucero [m]
   dwell_time: 2.0               # Permanencia estable en OBJETIVO [s]
-  takeoff_hold_time: 0.4        # Estabilización breve al finalizar el despegue [s]
+  takeoff_hold_time: 0.25       # Estabilización breve al finalizar el despegue [s]
   use_initial_pose_as_origin: false
   origin_centroid: [-1.20, 0.0, 0.0]
   target_centroid: [1.20, 0.0, 1.00]
@@ -35,6 +35,7 @@ mission:
   position_tolerance: 0.035     # Tolerancia de llegada [m]
   landing_z_threshold: 0.05     # Umbral de aterrizaje [m]
   auto_start: true
+  progressive_join: false       # true: 1 CF -> se suma 2do -> se suma 3ro en ciclos sucesivos
 
 formation:
   min_distance: 0.25            # Distancia mínima exigida entre CF en formación [m]
@@ -48,14 +49,14 @@ formation:
 control:
   rate_hz: 50.0
   control_mode: "velocity"      # "velocity" | "position" | "full_state" | "go_to"
-  max_velocity: 0.50
-  formation_max_velocity: 0.38
-  window_max_velocity: 0.38
-  takeoff_speed: 0.35
-  landing_speed: 0.30
-  max_acceleration: 0.65
-  kp_pos: 2.8
-  k_formation: 2.4
+  max_velocity: 0.95
+  formation_max_velocity: 0.75
+  window_max_velocity: 0.85
+  takeoff_speed: 0.65
+  landing_speed: 0.60
+  max_acceleration: 1.60
+  kp_pos: 3.6
+  k_formation: 3.2
   k_sync: 14.0
   sync_deadband: 0.012
   position_lookahead_dt: 0.10
@@ -91,6 +92,6 @@ sim:
   pose_publish_hz: 50.0
   wall_publish_hz: 10.0
   tau_velocity: 0.10
-  max_speed: 1.2
+  max_speed: 1.8
   position_noise_std: 0.002
   seed: 42

@@ -36,6 +36,7 @@ mission:
   position_tolerance: 0.045
   landing_z_threshold: 0.06
   auto_start: false             # En laboratorio iniciar explícitamente vía /tp2/start_mission
+  progressive_join: false       # Cambiar a true para incorporación progresiva 1 -> 2 -> 3 CFs
 
 formation:
   min_distance: 0.25

@@ -1,17 +1,4 @@
-"""Nodo ROS 2 — Generador de trayectorias (Módulo 1).
-
-Suscribe a:
-- Transformación T_v de PARED/VENTANA (`geometry_msgs/msg/PoseStamped`, remapeable).
-- Poses iniciales de los CF (`geometry_msgs/msg/PoseStamped`, remapeables) cuando
-  `mission.use_initial_pose_as_origin` está activo.
-
-Publica:
-- `/tp2/plan_json` (`std_msgs/msg/String`, transient_local): plan completo serializado.
-- `/tp2/planned_path/<cf>` (`nav_msgs/msg/Path`, transient_local): trayectorias para RViz2.
-
-Servicios:
-- `/tp2/replan` (`std_srvs/srv/Trigger`): regenera el plan con la última T_v recibida.
-"""
+"""Nodo ROS 2 del planificador: recibe T_v y poses iniciales y publica el plan y los Path."""
 
 from __future__ import annotations
 
@@ -52,6 +39,8 @@ def serialize_plan(plan: MissionPlan) -> str:
                 'enforce_min_altitude': bool(st.enforce_min_altitude),
                 'is_takeoff': bool(st.is_takeoff),
                 'is_landing': bool(st.is_landing),
+                'active_drones': st.get_active_drones(),
+                'altitude_drones': st.get_altitude_drones(),
             }
             for st in plan.steps
         ],
@@ -75,6 +64,8 @@ def deserialize_plan(raw_json: str, wall: WallWindowGeometry) -> MissionPlan:
             enforce_min_altitude=bool(st['enforce_min_altitude']),
             is_takeoff=bool(st['is_takeoff']),
             is_landing=bool(st['is_landing']),
+            active_drones=list(st['active_drones']) if 'active_drones' in st else None,
+            altitude_drones=list(st['altitude_drones']) if 'altitude_drones' in st else None,
         )
         for st in data['steps']
     ]
@@ -95,6 +86,7 @@ def load_node_config(node: Node) -> TP2Config:
     node.declare_parameter('backend', '')
     node.declare_parameter('wall_normal_axis', '')
     node.declare_parameter('control_mode', '')
+    node.declare_parameter('progressive_join', False)
 
     cfg_file = str(node.get_parameter('config_file').value)
     cfg = load_config(cfg_file) if cfg_file else TP2Config()
@@ -112,6 +104,8 @@ def load_node_config(node: Node) -> TP2Config:
     ctrl_mode = str(node.get_parameter('control_mode').value)
     if ctrl_mode:
         overrides['control.control_mode'] = ctrl_mode
+    if bool(node.get_parameter('progressive_join').value):
+        overrides['mission.progressive_join'] = True
 
     return apply_flat_overrides(cfg, overrides)
 
@@ -134,6 +128,10 @@ class PlannerNode(Node):
             reliability=ReliabilityPolicy.RELIABLE,
             durability=DurabilityPolicy.TRANSIENT_LOCAL,
         )
+        sensor_qos = QoSProfile(
+            depth=1,
+            reliability=ReliabilityPolicy.BEST_EFFORT,
+        )
 
         self._plan_pub = self.create_publisher(String, '/tp2/plan_json', latched_qos)
         self._path_pubs = {
@@ -153,7 +151,7 @@ class PlannerNode(Node):
                 PoseStamped,
                 topic,
                 lambda msg, nm=name: self._on_pose(nm, msg),
-                10,
+                sensor_qos,
             )
 
         self.create_service(Trigger, '/tp2/replan', self._on_replan)
@@ -198,7 +196,7 @@ class PlannerNode(Node):
         plan_msg.data = serialize_plan(plan)
         self._plan_pub.publish(plan_msg)
 
-        sampled = plan.sample_paths(points_per_step=12)
+        sampled = plan.sample_paths(points_per_step=4)
         now_stamp = self.get_clock().now().to_msg()
         for name, pts in sampled.items():
             path_msg = RosPath()

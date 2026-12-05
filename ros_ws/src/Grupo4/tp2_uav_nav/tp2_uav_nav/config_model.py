@@ -1,9 +1,4 @@
-"""Modelos de configuración parametrizada para el sistema TP2 UAV.
-
-Todas las variables físicas, geométricas, de misión, de formación, de control
-y de seguridad se cargan desde archivos YAML / parámetros ROS 2 para permitir
-su ajuste directo durante los turnos de vuelo real sin tocar el código.
-"""
+"""Carga de parámetros YAML y overrides de ROS 2 para tp2_uav_nav."""
 
 from __future__ import annotations
 
@@ -63,6 +58,7 @@ class MissionConfig:
     position_tolerance: float = 0.035     # Tolerancia de llegada a waypoint / objetivo [m]
     landing_z_threshold: float = 0.05     # Altura a partir de la cual se considera aterrizado [m]
     auto_start: bool = True               # Iniciar misión automáticamente al recibir poses + T_v
+    progressive_join: bool = False        # Modo progresivo: 1 CF -> suma 2do -> suma 3ro en ciclos sucesivos
 
     @property
     def active_drones(self) -> List[str]:

@@ -1,20 +1,4 @@
-"""Nodo ROS 2 — Seguidor de trayectorias en formación (Módulo 2).
-
-Suscribe a:
-- Poses de cada CF (`geometry_msgs/msg/PoseStamped`, remapeables).
-- `/tp2/plan_json` (`std_msgs/msg/String`, transient_local) publicado por `planner_node`.
-- `/tp2/emergency_stop` (`std_msgs/msg/Bool`, transient_local) publicado por `safety_node`.
-- Transformación T_v (`geometry_msgs/msg/PoseStamped`) para metadatos del plan.
-
-Publica:
-- Comandos hacia los CF mediante `CrazyflieBackend` (simulador o Crazyswarm2).
-- `/tp2/mission_status` (`std_msgs/msg/String`): telemetría JSON de etapa, formación y distancias.
-- `/tp2/references` (`geometry_msgs/msg/PoseArray`): setpoints instantáneos para RViz2.
-
-Servicios:
-- `/tp2/start_mission` (`std_srvs/srv/Trigger`): inicia ejecución si `auto_start=false`.
-- `/tp2/abort_mission` (`std_srvs/srv/Trigger`): activa aterrizaje de emergencia.
-"""
+"""Nodo ROS 2 del seguidor de trayectorias en formación."""
 
 from __future__ import annotations
 
@@ -60,6 +44,10 @@ class FollowerNode(Node):
             reliability=ReliabilityPolicy.RELIABLE,
             durability=DurabilityPolicy.TRANSIENT_LOCAL,
         )
+        sensor_qos = QoSProfile(
+            depth=1,
+            reliability=ReliabilityPolicy.BEST_EFFORT,
+        )
 
         self._status_pub = self.create_publisher(String, self.cfg.topics.mission_status_topic, 10)
         self._ref_pub = self.create_publisher(PoseArray, self.cfg.topics.reference_topic, 10)
@@ -76,7 +64,7 @@ class FollowerNode(Node):
                 PoseStamped,
                 topic,
                 lambda msg, nm=name: self._on_pose(nm, msg),
-                10,
+                sensor_qos,
             )
 
         self.create_service(Trigger, '/tp2/start_mission', self._on_start_mission)
@@ -197,7 +185,7 @@ class FollowerNode(Node):
             self._last_stage = out.stage
             self.get_logger().info(
                 f'[Etapa {out.stage.value}] paso {out.step_index + 1}/{out.total_steps} | '
-                f'formacion={out.in_formation}'
+                f'activos={out.active_drones} | formacion={out.in_formation}'
             )
 
         self._publish_references(out.references)
@@ -210,6 +198,8 @@ class FollowerNode(Node):
             enforce_min_altitude=out.enforce_min_altitude,
             dwell_elapsed=out.dwell_elapsed,
             completed=out.completed,
+            active_drones=out.active_drones,
+            altitude_drones=out.altitude_drones,
         )
 
     def _publish_references(self, refs: Dict[str, np.ndarray]) -> None:
@@ -235,8 +225,14 @@ class FollowerNode(Node):
         enforce_min_altitude: bool,
         dwell_elapsed: float,
         completed: bool,
+        active_drones=None,
+        altitude_drones=None,
     ) -> None:
+        active_list = list(active_drones) if active_drones is not None else list(self.drone_names)
+        alt_list = list(altitude_drones) if altitude_drones is not None else (active_list if enforce_min_altitude else [])
+        active_poses = {k: v for k, v in self._poses.items() if k in active_list}
         pairs = {f'{a}-{b}': round(d, 4) for a, b, d in pairwise_distances(self._poses)}
+        active_pairs = {f'{a}-{b}': round(d, 4) for a, b, d in pairwise_distances(active_poses)}
         payload = {
             'stage': stage.value,
             'step_index': step_index,
@@ -244,10 +240,13 @@ class FollowerNode(Node):
             'progress': round(float(progress), 3),
             'in_formation': bool(in_formation),
             'enforce_min_altitude': bool(enforce_min_altitude),
+            'active_drones': active_list,
+            'altitude_drones': alt_list,
             'dwell_elapsed': round(float(dwell_elapsed), 3),
             'completed': bool(completed),
             'emergency_stop': bool(self._emergency_stop),
             'pairwise_distances': pairs,
+            'active_pairwise_distances': active_pairs,
         }
         msg = String()
         msg.data = json.dumps(payload)

@@ -20,6 +20,7 @@ def generate_launch_description() -> LaunchDescription:
     level = LaunchConfiguration('level')
     wall_normal_axis = LaunchConfiguration('wall_normal_axis')
     control_mode = LaunchConfiguration('control_mode')
+    progressive_join = LaunchConfiguration('progressive_join')
     use_rviz = LaunchConfiguration('rviz')
 
     common_params = [{
@@ -28,6 +29,7 @@ def generate_launch_description() -> LaunchDescription:
         'backend': 'sim',
         'wall_normal_axis': wall_normal_axis,
         'control_mode': control_mode,
+        'progressive_join': progressive_join,
     }]
 
     return LaunchDescription([
@@ -35,6 +37,7 @@ def generate_launch_description() -> LaunchDescription:
         DeclareLaunchArgument('level', default_value='3', description='Nivel de dificultad: 1, 2 o 3'),
         DeclareLaunchArgument('wall_normal_axis', default_value='', description='x | y | z'),
         DeclareLaunchArgument('control_mode', default_value='', description='velocity | position'),
+        DeclareLaunchArgument('progressive_join', default_value='false', description='true | false (incorporacion 1->2->3)'),
         DeclareLaunchArgument('rviz', default_value='false', description='Abrir RViz2 automaticamente'),
         Node(
             package='tp2_uav_nav',
@@ -51,6 +54,7 @@ def generate_launch_description() -> LaunchDescription:
                 'backend': 'sim',
                 'wall_normal_axis': wall_normal_axis,
                 'control_mode': control_mode,
+                'progressive_join': progressive_join,
                 'viz': 'true',
             }.items(),
         ),

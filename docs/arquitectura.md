@@ -53,7 +53,7 @@ flowchart LR
 
 | Nodo | Módulo (Consigna §5.1) | Responsabilidad |
 |---|---|---|
-| `planner_node` | Generador de trayectorias | Recibe $T_v \in SE(3)$ y poses iniciales; determina sectores (mismo vs distinto lado de la pared), diseña la secuencia de etapas (despegue, armado de formación, cruce secuencial 1 a 1 por ventana, permanencia 2 s, retorno y aterrizaje) y publica el plan y los `nav_msgs/Path`. |
+| `planner_node` | Generador de trayectorias | Recibe $T_v \in SE(3)$ y poses iniciales; determina sectores (mismo vs distinto lado de la pared), diseña la secuencia de etapas (despegue, armado de formación, cruce secuencial 1 a 1 por ventana, permanencia 2 s, retorno y aterrizaje) tanto en modo estándar como en modo progresivo (`progressive_join`: `1 -> 2 -> 3 CFs`), y publica el plan y los `nav_msgs/Path`. |
 | `follower_node` | Seguidor de trayectorias | Ejecuta el plan a 50 Hz con reloj virtual sincronizado (regulación de avance $\dot{s}$), control PD + feedforward y acoplamiento de consenso entre pares durante formación para sostener $d_{ij} \in [0.25, 0.30]\text{ m}$. Comanda los UAV mediante `CrazyflieBackend`. |
 | `safety_node` | Mecanismos de seguridad | Supervisa de forma independiente a 50 Hz: colisión con `PARED`, límites de `ENTORNO`, watchdog de pose ($> 0.20\text{ s}$), distancia inter-CF ($< 0.15\text{ m}$), *downwash* y altura mínima en crucero. Ante riesgo, imprime el motivo en pantalla, activa `/tp2/emergency_stop` y ordena aterrizaje inmediato de todas las aeronaves. |
 | `sim_node` | Entorno de simulación | Simula 1–3 Crazyflies en 3D con inercia de primer orden y ruido de medición; publica poses y $T_v$ en `PoseStamped` y admite inyección de fallas en `/sim/inject_fault`. |
