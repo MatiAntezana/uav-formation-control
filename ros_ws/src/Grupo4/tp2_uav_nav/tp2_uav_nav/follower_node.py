@@ -72,10 +72,11 @@ class FollowerNode(Node):
 
         dt = 1.0 / max(self.cfg.control.rate_hz, 1.0)
         self.create_timer(dt, self._on_timer)
+        lazo_str = 'abierto' if self.cfg.control.open_loop else 'cerrado'
         self.get_logger().info(
             f'FollowerNode listo | Nivel {self.cfg.mission.level} | '
             f'backend={self.cfg.topics.backend} | modo={self.cfg.control.control_mode} | '
-            f'{self.cfg.control.rate_hz:.0f} Hz'
+            f'lazo={lazo_str} | {self.cfg.control.rate_hz:.0f} Hz'
         )
 
     def _now_sec(self) -> float:
@@ -244,6 +245,7 @@ class FollowerNode(Node):
             'altitude_drones': alt_list,
             'dwell_elapsed': round(float(dwell_elapsed), 3),
             'completed': bool(completed),
+            'open_loop': bool(self.cfg.control.open_loop),
             'emergency_stop': bool(self._emergency_stop),
             'pairwise_distances': pairs,
             'active_pairwise_distances': active_pairs,

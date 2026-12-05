@@ -240,3 +240,35 @@ def test_e2e_tilted_45deg_wall_level_3():
     assert not res['emergency'].triggered, f'E-stop inesperado en pared inclinada: {res["emergency"].reason}'
     assert res['dwell_max'] >= 1.98
     assert cfg.formation.min_distance <= res['formation_min'] <= res['formation_max'] <= cfg.formation.max_distance
+
+
+@pytest.mark.parametrize('progressive', [False, True])
+def test_e2e_open_loop_1ms_level_3(progressive: bool):
+    """Simulacion en lazo abierto (referencias por tiempo a ~1 m/s) con 3 CFs."""
+    cfg = TP2Config()
+    cfg.mission.level = 3
+    cfg.mission.progressive_join = progressive
+    cfg.mission.origin_centroid = (-1.2, 0.0, 0.0)
+    cfg.mission.target_centroid = (1.2, 0.0, 1.0)
+    cfg.control.open_loop = True
+    cfg.control.control_mode = 'position'
+    cfg.control.max_velocity = 1.0
+    cfg.control.formation_max_velocity = 0.90
+    cfg.control.window_max_velocity = 0.95
+    cfg.control.takeoff_speed = 0.70
+    cfg.control.landing_speed = 0.65
+    cfg.control.max_acceleration = 1.80
+    cfg.sim.max_speed = 1.8
+    cfg.sim.position_noise_std = 0.002
+    wall = WallWindowGeometry.from_pose((0.0, 0.0, 1.0), (0.0, 0.0, 0.0, 1.0), cfg.wall_window)
+
+    res = run_closed_loop_sim(cfg, wall, max_time=120.0)
+    assert res['completed'], f'Lazo abierto (progressive={progressive}) no completo; estop={res["emergency"]}'
+    assert not res['emergency'].triggered, f'E-stop inesperado en lazo abierto: {res["emergency"].reason}'
+    assert res['dwell_max'] >= 1.98
+    assert cfg.formation.min_distance <= res['formation_min'] <= res['formation_max'] <= cfg.formation.max_distance
+    assert res['global_min_dist'] >= cfg.safety.min_inter_cf_distance + 0.04
+    for nm, orig in res['origins'].items():
+        final_p = res['final_positions'][nm]
+        assert final_p[2] <= 0.06
+        assert np.linalg.norm(final_p[:2] - orig[:2]) < 0.08

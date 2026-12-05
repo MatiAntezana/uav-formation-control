@@ -48,13 +48,15 @@ formation:
 
 control:
   rate_hz: 50.0
-  control_mode: "velocity"
-  max_velocity: 0.90
-  formation_max_velocity: 0.70
-  window_max_velocity: 0.75
-  takeoff_speed: 0.65
-  landing_speed: 0.60
-  max_acceleration: 1.50
+  control_mode: "position"
+  open_loop: true
+  open_loop_settle_time: 0.30
+  max_velocity: 1.00
+  formation_max_velocity: 0.90
+  window_max_velocity: 0.95
+  takeoff_speed: 0.70
+  landing_speed: 0.65
+  max_acceleration: 1.80
   kp_pos: 3.6
   k_formation: 3.2
   k_sync: 14.0

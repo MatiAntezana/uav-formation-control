@@ -96,6 +96,7 @@ def load_node_config(node: Node) -> TP2Config:
     node.declare_parameter('backend', '')
     node.declare_parameter('wall_normal_axis', '')
     node.declare_parameter('control_mode', '')
+    node.declare_parameter('open_loop', '')
     node.declare_parameter('progressive_join', False)
 
     cfg_file = str(node.get_parameter('config_file').value)
@@ -114,6 +115,11 @@ def load_node_config(node: Node) -> TP2Config:
     ctrl_mode = str(node.get_parameter('control_mode').value)
     if ctrl_mode:
         overrides['control.control_mode'] = ctrl_mode
+    open_loop_str = str(node.get_parameter('open_loop').value).strip().lower()
+    if open_loop_str in ('true', '1', 'yes'):
+        overrides['control.open_loop'] = True
+    elif open_loop_str in ('false', '0', 'no'):
+        overrides['control.open_loop'] = False
     if bool(node.get_parameter('progressive_join').value):
         overrides['mission.progressive_join'] = True
 

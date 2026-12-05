@@ -50,12 +50,14 @@ formation:
 control:
   rate_hz: 30.0
   control_mode: "position"      # En Crazyflie real suele preferirse "position" o "full_state"
-  max_velocity: 0.35
-  formation_max_velocity: 0.25
-  window_max_velocity: 0.25
-  takeoff_speed: 0.25
-  landing_speed: 0.22
-  max_acceleration: 0.40
+  open_loop: true               # Referencias por tiempo; el controlador interno del CF sigue la pose
+  open_loop_settle_time: 0.35   # Asentamiento breve antes de formacion/despegue/aterrizaje [s]
+  max_velocity: 1.00
+  formation_max_velocity: 0.90
+  window_max_velocity: 0.95
+  takeoff_speed: 0.50
+  landing_speed: 0.45
+  max_acceleration: 1.50
   kp_pos: 2.0
   k_formation: 1.8
   k_sync: 16.0

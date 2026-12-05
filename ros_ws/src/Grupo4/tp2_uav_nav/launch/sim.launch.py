@@ -9,6 +9,7 @@ from launch.conditions import IfCondition
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
+from launch_ros.parameter_descriptions import ParameterValue
 
 
 def generate_launch_description() -> LaunchDescription:
@@ -20,6 +21,7 @@ def generate_launch_description() -> LaunchDescription:
     level = LaunchConfiguration('level')
     wall_normal_axis = LaunchConfiguration('wall_normal_axis')
     control_mode = LaunchConfiguration('control_mode')
+    open_loop = LaunchConfiguration('open_loop')
     progressive_join = LaunchConfiguration('progressive_join')
     use_rviz = LaunchConfiguration('rviz')
 
@@ -29,6 +31,7 @@ def generate_launch_description() -> LaunchDescription:
         'backend': 'sim',
         'wall_normal_axis': wall_normal_axis,
         'control_mode': control_mode,
+        'open_loop': ParameterValue(open_loop, value_type=str),
         'progressive_join': progressive_join,
     }]
 
@@ -36,7 +39,8 @@ def generate_launch_description() -> LaunchDescription:
         DeclareLaunchArgument('config_file', default_value=default_cfg),
         DeclareLaunchArgument('level', default_value='3', description='Nivel de dificultad: 1, 2 o 3'),
         DeclareLaunchArgument('wall_normal_axis', default_value='', description='x | y | z'),
-        DeclareLaunchArgument('control_mode', default_value='', description='velocity | position'),
+        DeclareLaunchArgument('control_mode', default_value='', description='velocity | position | full_state'),
+        DeclareLaunchArgument('open_loop', default_value='', description='true | false (vacio = usar YAML)'),
         DeclareLaunchArgument('progressive_join', default_value='false', description='true | false (incorporacion 1->2->3)'),
         DeclareLaunchArgument('rviz', default_value='false', description='Abrir RViz2 automaticamente'),
         Node(
@@ -54,6 +58,7 @@ def generate_launch_description() -> LaunchDescription:
                 'backend': 'sim',
                 'wall_normal_axis': wall_normal_axis,
                 'control_mode': control_mode,
+                'open_loop': open_loop,
                 'progressive_join': progressive_join,
                 'viz': 'true',
             }.items(),

@@ -12,6 +12,7 @@ from launch.actions import DeclareLaunchArgument
 from launch.conditions import IfCondition
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
+from launch_ros.parameter_descriptions import ParameterValue
 
 
 def generate_launch_description() -> LaunchDescription:
@@ -23,6 +24,7 @@ def generate_launch_description() -> LaunchDescription:
     backend = LaunchConfiguration('backend')
     wall_normal_axis = LaunchConfiguration('wall_normal_axis')
     control_mode = LaunchConfiguration('control_mode')
+    open_loop = LaunchConfiguration('open_loop')
     progressive_join = LaunchConfiguration('progressive_join')
     use_viz = LaunchConfiguration('viz')
 
@@ -32,6 +34,7 @@ def generate_launch_description() -> LaunchDescription:
         'backend': backend,
         'wall_normal_axis': wall_normal_axis,
         'control_mode': control_mode,
+        'open_loop': ParameterValue(open_loop, value_type=str),
         'progressive_join': progressive_join,
     }]
 
@@ -41,6 +44,7 @@ def generate_launch_description() -> LaunchDescription:
         DeclareLaunchArgument('backend', default_value='', description='sim | crazyswarm2'),
         DeclareLaunchArgument('wall_normal_axis', default_value='', description='x | y | z'),
         DeclareLaunchArgument('control_mode', default_value='', description='velocity | position | full_state'),
+        DeclareLaunchArgument('open_loop', default_value='', description='true | false (vacio = usar YAML)'),
         DeclareLaunchArgument('progressive_join', default_value='false', description='true | false (incorporacion 1->2->3)'),
         DeclareLaunchArgument('viz', default_value='true', description='Lanzar viz_node para RViz2'),
         Node(

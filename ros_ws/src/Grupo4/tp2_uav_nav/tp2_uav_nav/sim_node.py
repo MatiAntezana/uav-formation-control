@@ -127,7 +127,7 @@ class MultiCrazyflieSim:
             if st.mode == 'velocity':
                 v_des = st.cmd_velocity.copy()
             elif st.mode == 'position' and st.target_pos is not None:
-                v_des = 3.0 * (st.target_pos - st.position)
+                v_des = 6.5 * (st.target_pos - st.position)
             elif st.mode == 'takeoff':
                 dz = st.target_z - st.position[2]
                 v_des = np.array([0.0, 0.0, np.clip(2.0 * dz, -0.4, 0.45)], dtype=float)
@@ -221,12 +221,16 @@ class SimNode(Node):
 
         self._sim_dt = 1.0 / max(self.cfg.sim.rate_hz, 10.0)
         self._pose_stride = max(1, int(round(self.cfg.sim.rate_hz / max(self.cfg.sim.pose_publish_hz, 5.0))))
-        self._wall_stride = max(1, int(round(self.cfg.sim.rate_hz / max(self.cfg.sim.wall_publish_hz, 1.0))))
         self._step_tick = 0
-        self._pose_tick = 0
+        self._latest_measured: Dict[str, np.ndarray] = {}
         self._stop_event = threading.Event()
         self._sim_thread = threading.Thread(target=self._sim_loop, daemon=True)
         self._sim_thread.start()
+
+        # Publicamos TF y T_v en timers separados para que nunca bloqueen el hilo de poses
+        self.create_timer(0.1, self._on_publish_tf)
+        self.create_timer(1.0 / max(self.cfg.sim.wall_publish_hz, 1.0), self._on_publish_wall)
+        self._on_publish_wall()
 
         self.get_logger().info(
             f'SimNode iniciado | Nivel {self.cfg.mission.level} ({self.drone_names}) | '
@@ -265,6 +269,7 @@ class SimNode(Node):
             with self._lock:
                 self.sim.step(self._sim_dt)
                 measured = self.sim.measured_positions(add_noise=True)
+                self._latest_measured = measured
             self._step_tick += 1
             if self._step_tick % self._pose_stride == 0:
                 t_pub = time.monotonic()
@@ -274,8 +279,6 @@ class SimNode(Node):
                     )
                 last_pub_t = t_pub
                 self._publish_poses(measured)
-            if self._step_tick == 1 or self._step_tick % self._wall_stride == 0:
-                self._on_publish_wall()
             next_t += self._sim_dt
             while not self._stop_event.is_set():
                 rem = next_t - time.monotonic()
@@ -283,7 +286,7 @@ class SimNode(Node):
                     if rem < -0.05:
                         next_t = time.monotonic()
                     break
-                time.sleep(min(rem, 0.004))
+                time.sleep(min(rem, 0.002))
 
     def destroy_node(self) -> bool:
         self._stop_event.set()
@@ -293,8 +296,6 @@ class SimNode(Node):
 
     def _publish_poses(self, measured: Dict[str, np.ndarray]) -> None:
         now_msg = self.get_clock().now().to_msg()
-        self._pose_tick += 1
-        publish_tf = (self._pose_tick % 5 == 0)
         for name, pos in measured.items():
             msg = PoseStamped()
             msg.header.stamp = now_msg
@@ -303,15 +304,22 @@ class SimNode(Node):
             msg.pose.orientation.w = 1.0
             self._pose_pubs[name].publish(msg)
 
-            if publish_tf:
-                tf_msg = TransformStamped()
-                tf_msg.header = msg.header
-                tf_msg.child_frame_id = name
-                tf_msg.transform.translation.x, tf_msg.transform.translation.y, tf_msg.transform.translation.z = (
-                    map(float, pos)
-                )
-                tf_msg.transform.rotation.w = 1.0
-                self._tf_broadcaster.sendTransform(tf_msg)
+    def _on_publish_tf(self) -> None:
+        with self._lock:
+            measured = dict(self._latest_measured)
+        if not measured:
+            return
+        now_msg = self.get_clock().now().to_msg()
+        for name, pos in measured.items():
+            tf_msg = TransformStamped()
+            tf_msg.header.stamp = now_msg
+            tf_msg.header.frame_id = self.cfg.topics.frame_id
+            tf_msg.child_frame_id = name
+            tf_msg.transform.translation.x, tf_msg.transform.translation.y, tf_msg.transform.translation.z = (
+                map(float, pos)
+            )
+            tf_msg.transform.rotation.w = 1.0
+            self._tf_broadcaster.sendTransform(tf_msg)
 
     def _on_publish_wall(self) -> None:
         now_msg = self.get_clock().now().to_msg()

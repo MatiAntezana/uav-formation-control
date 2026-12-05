@@ -88,6 +88,8 @@ class ControlConfig:
 
     rate_hz: float = 50.0                 # Frecuencia del lazo de control [Hz]
     control_mode: str = 'velocity'        # 'velocity', 'position', 'full_state', 'go_to'
+    open_loop: bool = False               # True: referencias por tiempo sin feedback externo ni consenso
+    open_loop_settle_time: float = 0.30   # Tiempo breve de asentamiento en transiciones clave [s]
     max_velocity: float = 0.45            # Velocidad máxima en crucero [m/s]
     formation_max_velocity: float = 0.35  # Velocidad máxima en formación [m/s]
     window_max_velocity: float = 0.35     # Velocidad máxima cruzando la ventana [m/s]

@@ -139,6 +139,9 @@ class FormationFollower:
         # Evaluamos referencia en el progreso actual s
         ref_pos, ref_vel, ref_acc = cur.evaluate(self.s)
 
+        if ctrl.open_loop:
+            return self._step_open_loop(dt, cur, active_names, active_set, altitude_names)
+
         # Error máximo de seguimiento entre los drones activos en este paso
         max_err = 0.0
         for name in active_names:
@@ -295,6 +298,119 @@ class FormationFollower:
                 # Exigir estabilidad continua en el OBJETIVO durante los 2 segundos
                 self.dwell_elapsed = 0.0
                 reported_dwell = 0.0
+
+        return FollowerOutput(
+            stage=cur.stage if not self.completed else MissionStage.DONE,
+            step_index=self.step_idx,
+            total_steps=len(self.plan.steps),
+            step_progress=self.s,
+            in_formation=cur.in_formation and not self.completed,
+            enforce_min_altitude=cur.enforce_min_altitude and not self.completed,
+            dwell_elapsed=reported_dwell,
+            completed=self.completed,
+            commands=commands,
+            references={n: ref_pos[n].copy() for n in names},
+            active_drones=active_names,
+            altitude_drones=altitude_names,
+        )
+
+    def _step_open_loop(
+        self,
+        dt: float,
+        cur: MissionStep,
+        active_names: List[str],
+        active_set: set,
+        altitude_names: List[str],
+    ) -> FollowerOutput:
+        """Ejecuta un paso en lazo abierto: avanza s por tiempo y envia referencias directas."""
+        names = self.plan.drone_names
+        ctrl = self.cfg.control
+
+        if self.s < 1.0:
+            ds = dt / max(cur.duration, 1e-6)
+            self.s = min(1.0, self.s + ds)
+            moving = True
+        else:
+            moving = False
+
+        ref_pos, ref_vel, ref_acc = cur.evaluate(self.s)
+
+        v_limit = ctrl.formation_max_velocity if cur.in_formation else ctrl.max_velocity
+        if cur.is_takeoff:
+            v_limit = max(ctrl.takeoff_speed, 0.25)
+        elif cur.is_landing:
+            v_limit = max(ctrl.landing_speed, 0.25)
+
+        commands: Dict[str, DroneCommand] = {}
+        for name in names:
+            if name not in active_set:
+                commands[name] = DroneCommand(
+                    name=name,
+                    position=ref_pos[name].copy(),
+                    velocity=np.zeros(3, dtype=float),
+                    acceleration=np.zeros(3, dtype=float),
+                    yaw=0.0,
+                    action='land',
+                )
+                continue
+
+            z_lo = (
+                self.cfg.mission.min_flight_altitude
+                if name in altitude_names
+                else self.cfg.environment.z_min
+            )
+            p_ref = clamp_to_environment(
+                ref_pos[name], self.cfg.environment, margin=0.02, z_min_override=z_lo
+            )
+            v_ref = ref_vel[name].copy() if moving else np.zeros(3, dtype=float)
+            spd = float(np.linalg.norm(v_ref))
+            if spd > v_limit:
+                v_ref = v_ref * (v_limit / spd)
+            a_ref = ref_acc[name].copy() if moving else np.zeros(3, dtype=float)
+
+            action = 'setpoint'
+            if cur.is_takeoff and not self._step_started:
+                action = 'takeoff'
+            elif cur.is_landing and not self._step_started:
+                action = 'land'
+
+            commands[name] = DroneCommand(
+                name=name,
+                position=p_ref,
+                velocity=v_ref,
+                acceleration=a_ref,
+                yaw=0.0,
+                action=action,
+            )
+
+        self._step_started = True
+
+        # Transicion de etapa solo por tiempo (con breve asentamiento antes de formacion/despegue/aterrizaje)
+        reported_dwell = self.dwell_elapsed if cur.dwell_time > 0.0 else 0.0
+        if self.s >= 1.0:
+            next_step = (
+                self.plan.steps[self.step_idx + 1]
+                if (self.step_idx + 1) < len(self.plan.steps)
+                else None
+            )
+            entering_formation = (
+                next_step is not None and next_step.in_formation and not cur.in_formation
+            )
+            if cur.dwell_time > 0.0:
+                hold_time = cur.dwell_time
+            elif entering_formation or cur.is_takeoff or cur.is_landing:
+                hold_time = max(0.0, float(ctrl.open_loop_settle_time))
+            else:
+                hold_time = 0.0
+
+            if hold_time > 0.0:
+                self.dwell_elapsed += dt
+                if cur.dwell_time > 0.0:
+                    reported_dwell = self.dwell_elapsed
+                if self.dwell_elapsed >= hold_time:
+                    self._advance_step()
+            else:
+                self._advance_step()
 
         return FollowerOutput(
             stage=cur.stage if not self.completed else MissionStage.DONE,

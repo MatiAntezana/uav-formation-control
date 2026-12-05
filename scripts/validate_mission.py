@@ -110,6 +110,8 @@ def simulate_scenario(
         for nm, cmd in out.commands.items():
             if cmd.action == 'emergency_land':
                 sim.set_land_cmd(nm, cfg.environment.z_min)
+            elif cfg.control.control_mode in ('position', 'go_to'):
+                sim.set_position_cmd(nm, cmd.position)
             else:
                 sim.set_velocity_cmd(nm, cmd.velocity)
 
