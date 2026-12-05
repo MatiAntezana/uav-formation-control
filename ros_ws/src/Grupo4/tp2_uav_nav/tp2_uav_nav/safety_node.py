@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import time
 from typing import Dict, Optional
 
 import numpy as np
@@ -36,6 +37,7 @@ class SafetyNode(Node):
         self._mission_completed: bool = False
         self._armed: bool = False
         self._reported: bool = False
+        self._last_timer_sec: Optional[float] = None
 
         latched_qos = QoSProfile(
             depth=1,
@@ -80,7 +82,7 @@ class SafetyNode(Node):
         )
 
     def _now_sec(self) -> float:
-        return self.get_clock().now().nanoseconds * 1e-9
+        return time.monotonic()
 
     def _on_wall_transform(self, msg: PoseStamped) -> None:
         xyz = (msg.pose.position.x, msg.pose.position.y, msg.pose.position.z)
@@ -153,12 +155,19 @@ class SafetyNode(Node):
         self.backend.emergency_land_all(self.drone_names)
 
     def _on_timer(self) -> None:
+        now = self._now_sec()
+        prev_t = self._last_timer_sec
+        self._last_timer_sec = now
         if self._mission_completed and not self.monitor.triggered:
             return
         if not self._poses:
             return
+        # Si el propio timer sufrio un freno del SO (> 100 ms), ceder un ciclo para que
+        # rclpy drene primero los callbacks de pose pendientes antes de evaluar el watchdog.
+        if prev_t is not None and (now - prev_t) > 0.10 and not self.monitor.triggered:
+            return
         ev = self.monitor.check(
-            now=self._now_sec(),
+            now=now,
             positions=self._poses,
             wall=self._wall,
             enforce_min_altitude=self._enforce_min_altitude,

@@ -148,9 +148,15 @@ class FormationFollower:
                     max_err = err
 
         # Avance sincronizado del progreso s in [0, 1]
+        # Solo frenamos el reloj virtual cuando hay formacion activa o error muy alto;
+        # en pasos individuales (ej. cruce por ventana) evitamos tirones de stop-and-go.
         if self.s < 1.0:
-            excess_err = max(0.0, max_err - ctrl.sync_deadband)
-            sync_scale = 1.0 / (1.0 + ctrl.k_sync * excess_err)
+            if cur.in_formation:
+                excess_err = max(0.0, max_err - max(ctrl.sync_deadband, 0.025))
+                sync_scale = 1.0 / (1.0 + min(ctrl.k_sync, 6.0) * excess_err)
+            else:
+                excess_err = max(0.0, max_err - 0.12)
+                sync_scale = 1.0 / (1.0 + 3.0 * excess_err)
             ds = (dt / max(cur.duration, 1e-6)) * sync_scale
             self.s = min(1.0, self.s + ds)
             ref_pos, ref_vel, ref_acc = cur.evaluate(self.s)
@@ -252,7 +258,19 @@ class FormationFollower:
                 entering_formation = (
                     next_step is not None and next_step.in_formation and not cur.in_formation
                 )
-                eff_tol = min(tol, 0.018) if entering_formation else tol
+                is_precise_stop = (
+                    cur.dwell_time > 0.0
+                    or next_step is None
+                    or next_step.is_landing
+                    or next_step.is_takeoff
+                    or next_step.stage == MissionStage.DWELL_TARGET
+                )
+                if entering_formation:
+                    eff_tol = min(tol, 0.018)
+                elif is_precise_stop:
+                    eff_tol = tol
+                else:
+                    eff_tol = max(tol, 0.055)
                 all_arrived = all(
                     float(np.linalg.norm(cur.end_positions[n] - positions.get(n, cur.end_positions[n]))) <= eff_tol
                     for n in active_names

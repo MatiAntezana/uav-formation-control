@@ -44,9 +44,93 @@ class MissionStage(str, Enum):
     EMERGENCY_LAND = 'EMERGENCY_LAND'
 
 
+def _eval_blended_polyline(
+    pts: Sequence[np.ndarray],
+    u: float,
+    blend_radius: float = 0.08,
+) -> Tuple[np.ndarray, np.ndarray]:
+    """Evalúa posición y derivada dp/du de una polilínea 3D con esquinas suavizadas (C^1).
+
+    Mantiene los tramos rectos exactos (p.ej. eje central de la ventana) y aplica un
+    empalme cuadrático de Bézier de radio <= blend_radius en cada vértice intermedio.
+    """
+    if len(pts) <= 1:
+        p = np.asarray(pts[0], dtype=float)
+        return p.copy(), np.zeros(3, dtype=float)
+    if len(pts) == 2:
+        p0, p1 = np.asarray(pts[0], dtype=float), np.asarray(pts[1], dtype=float)
+        dp = p1 - p0
+        return p0 + float(np.clip(u, 0.0, 1.0)) * dp, dp
+
+    # Construir lista de primitivas: ('line', a, b, length) o ('quad', a, ctrl, b, length)
+    prims: List[Tuple[str, ...]] = []
+    n = len(pts)
+    in_pts: List[np.ndarray] = []
+    out_pts: List[np.ndarray] = []
+    for i in range(1, n - 1):
+        p_prev = np.asarray(pts[i - 1], dtype=float)
+        p_cur = np.asarray(pts[i], dtype=float)
+        p_next = np.asarray(pts[i + 1], dtype=float)
+        v1 = p_cur - p_prev
+        v2 = p_next - p_cur
+        l1 = float(np.linalg.norm(v1))
+        l2 = float(np.linalg.norm(v2))
+        r = min(blend_radius, 0.28 * l1, 0.28 * l2)
+        in_pts.append(p_cur - (r / max(l1, 1e-9)) * v1)
+        out_pts.append(p_cur + (r / max(l2, 1e-9)) * v2)
+
+    cur_start = np.asarray(pts[0], dtype=float)
+    for i in range(1, n - 1):
+        a_in = in_pts[i - 1]
+        a_out = out_pts[i - 1]
+        p_cur = np.asarray(pts[i], dtype=float)
+        seg_len = float(np.linalg.norm(a_in - cur_start))
+        if seg_len > 1e-6:
+            prims.append(('line', cur_start, a_in, seg_len))
+        arc_len = 0.5 * (float(np.linalg.norm(p_cur - a_in)) + float(np.linalg.norm(a_out - p_cur))) + 0.5 * float(np.linalg.norm(a_out - a_in))
+        if arc_len > 1e-6:
+            prims.append(('quad', a_in, p_cur, a_out, arc_len))
+        cur_start = a_out
+
+    p_end = np.asarray(pts[-1], dtype=float)
+    last_len = float(np.linalg.norm(p_end - cur_start))
+    if last_len > 1e-6:
+        prims.append(('line', cur_start, p_end, last_len))
+
+    total_len = sum(float(pr[-1]) for pr in prims)
+    if total_len < 1e-9:
+        return p_end.copy(), np.zeros(3, dtype=float)
+
+    s_target = float(np.clip(u, 0.0, 1.0)) * total_len
+    acc_len = 0.0
+    for pr in prims:
+        plen = float(pr[-1])
+        if s_target <= acc_len + plen + 1e-9 or pr is prims[-1]:
+            tau = float(np.clip((s_target - acc_len) / max(plen, 1e-9), 0.0, 1.0))
+            if pr[0] == 'line':
+                a, b = pr[1], pr[2]
+                pos = a + tau * (b - a)
+                dp_du = (b - a) * (total_len / max(plen, 1e-9))
+                return pos, dp_du
+            a, ctrl, b = pr[1], pr[2], pr[3]
+            omt = 1.0 - tau
+            pos = (omt * omt) * a + (2.0 * omt * tau) * ctrl + (tau * tau) * b
+            dp_dtau = 2.0 * omt * (ctrl - a) + 2.0 * tau * (b - ctrl)
+            dp_du = dp_dtau * (total_len / max(plen, 1e-9))
+            return pos, dp_du
+        acc_len += plen
+    return p_end.copy(), np.zeros(3, dtype=float)
+
+
+def _polyline_length(pts: Sequence[np.ndarray]) -> float:
+    if len(pts) <= 1:
+        return 0.0
+    return float(sum(np.linalg.norm(np.asarray(pts[i + 1]) - np.asarray(pts[i])) for i in range(len(pts) - 1)))
+
+
 @dataclass
 class MissionStep:
-    """Paso atómico de la misión con trayectorias lineales suavizadas por mínimo jerk."""
+    """Paso de misión con trayectoria suavizada (segmento recto o polilínea continua)."""
 
     stage: MissionStage
     description: str
@@ -61,6 +145,7 @@ class MissionStep:
     is_landing: bool = False
     active_drones: Optional[List[str]] = None
     altitude_drones: Optional[List[str]] = None
+    waypoints: Optional[Dict[str, List[np.ndarray]]] = None
 
     def get_active_drones(self) -> List[str]:
         if self.active_drones is not None:
@@ -73,19 +158,14 @@ class MissionStep:
         return self.get_active_drones() if self.enforce_min_altitude else []
 
     def evaluate(self, s: float) -> Tuple[Dict[str, np.ndarray], Dict[str, np.ndarray], Dict[str, np.ndarray]]:
-        """Evalúa posición, velocidad y aceleración en progreso normalizado s in [0, 1].
-
-        Usa polinomio quíntico de mínimo jerk:
-          sigma(s)   = 10 s^3 - 15 s^4 + 6 s^5
-          sigma'(s)  = 30 s^2 - 60 s^3 + 30 s^4
-          sigma''(s) = 60 s - 180 s^2 + 120 s^3
-        """
+        """Evalúa posición, velocidad y aceleración en progreso normalizado s in [0, 1]."""
         s_clamped = float(np.clip(s, 0.0, 1.0))
         s2 = s_clamped * s_clamped
         s3 = s2 * s_clamped
         s4 = s3 * s_clamped
         s5 = s4 * s_clamped
 
+        # Perfil suave con rampa corta (C^2) que evita frenadas artificiales en el medio
         sigma = 10.0 * s3 - 15.0 * s4 + 6.0 * s5
         dsigma = 30.0 * s2 - 60.0 * s3 + 30.0 * s4
         ddsigma = 60.0 * s_clamped - 180.0 * s2 + 120.0 * s3
@@ -97,12 +177,43 @@ class MissionStep:
         pos: Dict[str, np.ndarray] = {}
         vel: Dict[str, np.ndarray] = {}
         acc: Dict[str, np.ndarray] = {}
+        u_trap, du_trap = _trapezoidal_s_curve(s_clamped, ramp=0.16)
         for name, p0 in self.start_positions.items():
-            dp = self.end_positions[name] - p0
-            pos[name] = p0 + sigma * dp
-            vel[name] = (dsigma * inv_T) * dp
-            acc[name] = (ddsigma * inv_T2) * dp
+            if self.waypoints and name in self.waypoints and len(self.waypoints[name]) >= 2:
+                p, dp_du = _eval_blended_polyline(self.waypoints[name], u_trap, blend_radius=0.08)
+                pos[name] = p
+                vel[name] = dp_du * (du_trap * inv_T)
+                acc[name] = np.zeros(3, dtype=float)
+            elif self.is_takeoff or self.is_landing:
+                dp = self.end_positions[name] - p0
+                pos[name] = p0 + sigma * dp
+                vel[name] = (dsigma * inv_T) * dp
+                acc[name] = (ddsigma * inv_T2) * dp
+            else:
+                dp = self.end_positions[name] - p0
+                pos[name] = p0 + u_trap * dp
+                vel[name] = (du_trap * inv_T) * dp
+                acc[name] = np.zeros(3, dtype=float)
         return pos, vel, acc
+
+
+def _trapezoidal_s_curve(s: float, ramp: float = 0.18) -> Tuple[float, float]:
+    """Mapeo s in [0,1] -> u in [0,1] con aceleración suave al inicio/fin y crucero constante."""
+    r = float(np.clip(ramp, 0.05, 0.45))
+    v_peak = 1.0 / (1.0 - r)
+    if s <= r:
+        x = s / r
+        # integral de sin^2(pi/2 * x) -> aceleración C^1 suave
+        u = 0.5 * v_peak * r * (x * x)
+        du = v_peak * x
+        return u, du
+    if s >= 1.0 - r:
+        x = (1.0 - s) / r
+        u = 1.0 - 0.5 * v_peak * r * (x * x)
+        du = v_peak * x
+        return u, du
+    u = 0.5 * v_peak * r + v_peak * (s - r)
+    return u, v_peak
 
 
 @dataclass
@@ -125,6 +236,13 @@ class MissionPlan:
                 for n in self.drone_names:
                     paths[n].append(p[n].copy())
         return paths
+
+
+def _trapezoidal_duration(distance: float, v_max: float, ramp: float = 0.16, min_duration: float = 0.25) -> float:
+    """Duración mínima T para un perfil trapezoidal con rampa dada respetando v_max."""
+    if distance < 1e-6:
+        return min_duration
+    return max(min_duration, distance / (max(v_max, 1e-3) * (1.0 - ramp)))
 
 
 def _min_jerk_duration(max_distance: float, v_max: float, a_max: float, min_duration: float = 0.25) -> float:
@@ -512,7 +630,7 @@ class MissionPlanner:
                     description=description,
                     start_positions={k: v.copy() for k, v in current.items()},
                     end_positions={k: v.copy() for k, v in target.items()},
-                    duration=_min_jerk_duration(dist, v_max, a_max),
+                    duration=_trapezoidal_duration(dist, v_max),
                     in_formation=False,
                     enforce_min_altitude=enforce_min_altitude,
                 )
@@ -542,6 +660,30 @@ class MissionPlanner:
             )
             state = nxt
 
+        def _append_blended_move(drone_nm: str, wps: List[np.ndarray], label: str) -> None:
+            nonlocal state
+            clean = [wps[0].copy()]
+            for wp in wps[1:]:
+                if float(np.linalg.norm(wp - clean[-1])) > 1e-4:
+                    clean.append(wp.copy())
+            if len(clean) < 2:
+                return
+            nxt = {k: v.copy() for k, v in state.items()}
+            nxt[drone_nm] = clean[-1].copy()
+            steps.append(
+                MissionStep(
+                    stage=stage,
+                    description=label,
+                    start_positions={k: v.copy() for k, v in state.items()},
+                    end_positions=nxt,
+                    duration=_trapezoidal_duration(_polyline_length(clean), v_max),
+                    in_formation=False,
+                    enforce_min_altitude=enforce_min_altitude,
+                    waypoints={drone_nm: clean} if len(clean) > 2 else None,
+                )
+            )
+            state = nxt
+
         # Paso 0: igualar altura Z de todos simultáneamente al Z objetivo (evita downwash en transiciones)
         z_target_common = float(np.mean([target[nm][2] for nm in names]))
         if any(abs(state[nm][2] - z_target_common) > 1e-3 for nm in names):
@@ -552,7 +694,7 @@ class MissionPlanner:
                     description=f'{description} (nivelacion Z)',
                     start_positions={k: v.copy() for k, v in state.items()},
                     end_positions=nxt_z,
-                    duration=_min_jerk_duration(_max_displacement(state, nxt_z), v_max, a_max),
+                    duration=_trapezoidal_duration(_max_displacement(state, nxt_z), v_max),
                     in_formation=False,
                     enforce_min_altitude=enforce_min_altitude,
                 )
@@ -576,14 +718,15 @@ class MissionPlanner:
             if moved:
                 continue
 
-            # 2) Intentar rodeo coplanar de 2 segmentos para algún dron cuyo destino esté libre
+            # 2) Intentar rodeo coplanar continuo (sin frenar en el punto intermedio)
             for cand in list(remaining):
                 others = [state[o] for o in names if o != cand]
                 if all(float(np.linalg.norm(target[cand] - op)) >= clearance for op in others):
                     mid = self._find_clear_waypoint(state[cand], target[cand], others, wall, clearance)
                     if mid is not None:
-                        _append_move(cand, mid, f'{description} (rodeo {cand})')
-                        _append_move(cand, target[cand], f'{description} ({cand})')
+                        _append_blended_move(
+                            cand, [state[cand], mid, target[cand]], f'{description} (rodeo continuo {cand})'
+                        )
                         remaining.remove(cand)
                         moved = True
                         break
@@ -608,8 +751,11 @@ class MissionPlanner:
                 else:
                     mid = self._find_clear_waypoint(state[mover], park, others_m, wall, clearance)
                     if mid is not None:
-                        _append_move(mover, mid, f'{description} (rodeo temporal {mover})')
-                    _append_move(mover, park, f'{description} (espera temporal {mover})')
+                        _append_blended_move(
+                            mover, [state[mover], mid, park], f'{description} (espera temporal {mover})'
+                        )
+                    else:
+                        _append_move(mover, park, f'{description} (espera temporal {mover})')
                 if mover not in remaining:
                     remaining.append(mover)
                 continue
@@ -676,7 +822,7 @@ class MissionPlanner:
                     description=label,
                     start_positions={k: v.copy() for k, v in curr_pos.items()},
                     end_positions=end_pos,
-                    duration=_min_jerk_duration(dist, v_max, a_max),
+                    duration=_trapezoidal_duration(dist, v_max),
                     in_formation=in_form,
                     formation_offsets={k: v.copy() for k, v in offsets_by_drone.items()} if in_form else {},
                     enforce_min_altitude=True,
@@ -733,20 +879,27 @@ class MissionPlanner:
 
         if n == 1:
             d0 = names[0]
-            for wp, lbl in ((p_entry, 'alineacion ventana'), (win_center, 'centro ventana'), (p_exit, 'salida ventana')):
-                nxt = {d0: wp.copy()}
-                steps.append(
-                    MissionStep(
-                        stage=cross_stage,
-                        description=f'Cruce ventana ({lbl})',
-                        start_positions={d0: state[d0].copy()},
-                        end_positions=nxt,
-                        duration=_min_jerk_duration(_max_displacement(state, nxt), v_win, a_max),
-                        in_formation=False,
-                        enforce_min_altitude=True,
-                    )
+            raw_wps = [state[d0].copy(), p_entry.copy(), p_exit.copy()]
+            clean_wps = [raw_wps[0]]
+            for wp in raw_wps[1:]:
+                if float(np.linalg.norm(wp - clean_wps[-1])) > 1e-3:
+                    clean_wps.append(wp)
+            nxt = {d0: p_exit.copy()}
+            path_len = _polyline_length(clean_wps)
+            dur = max(0.35, (path_len / max(v_win, 0.1)) / 0.82)
+            steps.append(
+                MissionStep(
+                    stage=cross_stage,
+                    description='Cruce continuo por VENTANA',
+                    start_positions={d0: state[d0].copy()},
+                    end_positions=nxt,
+                    duration=dur,
+                    in_formation=False,
+                    enforce_min_altitude=True,
+                    waypoints={d0: clean_wps},
                 )
-                state = nxt
+            )
+            state = nxt
             c_post = self._staging_centroid_for_sector(win_center, to_sector, wall, n, r_form)
             return steps, state, c_post, {d0: np.zeros(3, dtype=float)}
 
@@ -790,29 +943,28 @@ class MissionPlanner:
 
         for idx, drone in enumerate(crossing_order):
             dest_slot = post_slot_order[idx]
-            waypoints = [
-                (p_entry, f'{drone} -> entrada ventana'),
-                (win_center, f'{drone} -> centro ventana'),
-                (p_exit, f'{drone} -> salida ventana'),
-                (dest_slot, f'{drone} -> espera post-ventana'),
-            ]
-            for wp, lbl in waypoints:
-                if float(np.linalg.norm(state[drone] - wp)) < 1e-4:
-                    continue
-                nxt = {k: v.copy() for k, v in state.items()}
-                nxt[drone] = wp.copy()
-                steps.append(
-                    MissionStep(
-                        stage=cross_stage,
-                        description=f'Cruce secuencial: {lbl}',
-                        start_positions={k: v.copy() for k, v in state.items()},
-                        end_positions=nxt,
-                        duration=_min_jerk_duration(_max_displacement(state, nxt), v_win, a_max),
-                        in_formation=False,
-                        enforce_min_altitude=True,
-                    )
+            raw_wps = [state[drone].copy(), p_entry.copy(), p_exit.copy(), dest_slot.copy()]
+            clean_wps = [raw_wps[0]]
+            for wp in raw_wps[1:]:
+                if float(np.linalg.norm(wp - clean_wps[-1])) > 1e-3:
+                    clean_wps.append(wp)
+            nxt = {k: v.copy() for k, v in state.items()}
+            nxt[drone] = dest_slot.copy()
+            path_len = _polyline_length(clean_wps)
+            dur = max(0.35, (path_len / max(v_win, 0.1)) / 0.82)
+            steps.append(
+                MissionStep(
+                    stage=cross_stage,
+                    description=f'Cruce continuo por VENTANA ({drone})',
+                    start_positions={k: v.copy() for k, v in state.items()},
+                    end_positions=nxt,
+                    duration=dur,
+                    in_formation=False,
+                    enforce_min_altitude=True,
+                    waypoints={drone: clean_wps},
                 )
-                state = nxt
+            )
+            state = nxt
 
         # 3. Rearmado de formación en sector destino (c_post)
         c_post = self._staging_centroid_for_sector(win_center, to_sector, wall, n, r_form)
@@ -1184,6 +1336,11 @@ class MissionPlanner:
                     is_landing=st.is_landing,
                     active_drones=list(active_names),
                     altitude_drones=list(active_names) if st.enforce_min_altitude else [],
+                    waypoints=(
+                        {k: [p.copy() for p in pts] for k, pts in st.waypoints.items()}
+                        if st.waypoints
+                        else None
+                    ),
                 )
             )
         return lifted
@@ -1253,6 +1410,71 @@ class MissionPlanner:
             )
 
             sub_steps: List[MissionStep] = []
+            if k == 1 and crosses_wall:
+                # Vuelo continuo sin paradas intermedias para 1 CF (despegue -> ventana -> objetivo y retorno)
+                d0 = active[0]
+                win_c = wall.safe_crossing_center(self.cfg.mission.min_flight_altitude, self.cfg.environment)
+                cross_d = self._window_crossing_standoff(win_c, wall)
+                p_in = clamp_to_environment(
+                    win_c + (origin_sector * cross_d) * wall.normal,
+                    self.cfg.environment,
+                    margin=min(self.cfg.environment.planning_margin, 0.12),
+                    z_min_override=self.cfg.mission.min_flight_altitude,
+                )
+                p_out = clamp_to_environment(
+                    win_c + (target_sector * cross_d) * wall.normal,
+                    self.cfg.environment,
+                    margin=min(self.cfg.environment.planning_margin, 0.12),
+                    z_min_override=self.cfg.mission.min_flight_altitude,
+                )
+                c_goal_k = self._safe_formation_centroid(target_centroid_raw, target_sector, wall, 0.0, r_form_n=0.0)
+                final_c_goal = c_goal_k
+                out_wps = [sub_state[d0].copy(), c_start_k.copy(), p_in.copy(), p_out.copy(), c_goal_k.copy()]
+                sub_steps.append(
+                    MissionStep(
+                        stage=MissionStage.WINDOW_CROSS_OUT,
+                        description=f'Ida continua por VENTANA ({d0})',
+                        start_positions={d0: sub_state[d0].copy()},
+                        end_positions={d0: c_goal_k.copy()},
+                        duration=_trapezoidal_duration(_polyline_length(out_wps), self.cfg.control.window_max_velocity),
+                        in_formation=False,
+                        enforce_min_altitude=True,
+                        waypoints={d0: out_wps},
+                    )
+                )
+                sub_steps.append(
+                    MissionStep(
+                        stage=MissionStage.DWELL_TARGET,
+                        description=f'Permanencia estable en OBJETIVO (1 CF, {self.cfg.mission.dwell_time:.1f} s)',
+                        start_positions={d0: c_goal_k.copy()},
+                        end_positions={d0: c_goal_k.copy()},
+                        duration=0.05,
+                        in_formation=False,
+                        dwell_time=float(self.cfg.mission.dwell_time),
+                        enforce_min_altitude=True,
+                    )
+                )
+                c_hold_k = self._safe_centroid_away_from_grounded(
+                    c_start_k, origin_sector, wall, 0.0, grounded_pts, 1
+                )
+                ret_wps = [c_goal_k.copy(), p_out.copy(), p_in.copy(), c_hold_k.copy()]
+                sub_steps.append(
+                    MissionStep(
+                        stage=MissionStage.WINDOW_CROSS_RET,
+                        description=f'Retorno continuo por VENTANA ({d0})',
+                        start_positions={d0: c_goal_k.copy()},
+                        end_positions={d0: c_hold_k.copy()},
+                        duration=_trapezoidal_duration(_polyline_length(ret_wps), self.cfg.control.window_max_velocity),
+                        in_formation=False,
+                        enforce_min_altitude=True,
+                        waypoints={d0: ret_wps},
+                    )
+                )
+                sub_state = {d0: c_hold_k.copy()}
+                steps.extend(self._lift_subset_steps(sub_steps, active, grounded_state, k))
+                full_state[d0] = c_hold_k.copy()
+                continue
+
             if k == 1:
                 d0 = active[0]
                 nxt = {d0: c_start_k.copy()}

@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import threading
+import time
 from typing import Dict, Optional, Set
 
 import numpy as np
@@ -176,6 +178,7 @@ class SimNode(Node):
             self.cfg.wall_window,
         )
         self.sim = MultiCrazyflieSim(self.cfg, self.wall)
+        self._lock = threading.Lock()
         self.drone_names = self.sim.drone_names
         self._tf_broadcaster = TransformBroadcaster(self)
 
@@ -192,29 +195,25 @@ class SimNode(Node):
             self.create_subscription(
                 TwistStamped,
                 self.cfg.topics.cmd_velocity_topic_template.format(name=name),
-                lambda msg, nm=name: self.sim.set_velocity_cmd(
-                    nm, np.array([msg.twist.linear.x, msg.twist.linear.y, msg.twist.linear.z])
-                ),
-                10,
+                lambda msg, nm=name: self._set_vel(nm, msg),
+                sensor_qos,
             )
             self.create_subscription(
                 PoseStamped,
                 self.cfg.topics.cmd_position_topic_template.format(name=name),
-                lambda msg, nm=name: self.sim.set_position_cmd(
-                    nm, np.array([msg.pose.position.x, msg.pose.position.y, msg.pose.position.z])
-                ),
-                10,
+                lambda msg, nm=name: self._set_pos(nm, msg),
+                sensor_qos,
             )
             self.create_subscription(
                 Float64,
                 self.cfg.topics.cmd_takeoff_topic_template.format(name=name),
-                lambda msg, nm=name: self.sim.set_takeoff_cmd(nm, msg.data),
+                lambda msg, nm=name: self._set_takeoff(nm, msg.data),
                 10,
             )
             self.create_subscription(
                 Float64,
                 self.cfg.topics.cmd_land_topic_template.format(name=name),
-                lambda msg, nm=name: self.sim.set_land_cmd(nm, msg.data),
+                lambda msg, nm=name: self._set_land(nm, msg.data),
                 10,
             )
 
@@ -222,31 +221,80 @@ class SimNode(Node):
 
         self._sim_dt = 1.0 / max(self.cfg.sim.rate_hz, 10.0)
         self._pose_stride = max(1, int(round(self.cfg.sim.rate_hz / max(self.cfg.sim.pose_publish_hz, 5.0))))
+        self._wall_stride = max(1, int(round(self.cfg.sim.rate_hz / max(self.cfg.sim.wall_publish_hz, 1.0))))
         self._step_tick = 0
         self._pose_tick = 0
-        self.create_timer(self._sim_dt, self._on_sim_step)
-        self.create_timer(1.0 / max(self.cfg.sim.wall_publish_hz, 1.0), self._on_publish_wall)
+        self._stop_event = threading.Event()
+        self._sim_thread = threading.Thread(target=self._sim_loop, daemon=True)
+        self._sim_thread.start()
 
         self.get_logger().info(
             f'SimNode iniciado | Nivel {self.cfg.mission.level} ({self.drone_names}) | '
             f'T_v={self.cfg.wall_window.default_window_xyz}'
         )
 
+    def _set_vel(self, name: str, msg: TwistStamped) -> None:
+        with self._lock:
+            self.sim.set_velocity_cmd(
+                name, np.array([msg.twist.linear.x, msg.twist.linear.y, msg.twist.linear.z])
+            )
+
+    def _set_pos(self, name: str, msg: PoseStamped) -> None:
+        with self._lock:
+            self.sim.set_position_cmd(
+                name, np.array([msg.pose.position.x, msg.pose.position.y, msg.pose.position.z])
+            )
+
+    def _set_takeoff(self, name: str, z: float) -> None:
+        with self._lock:
+            self.sim.set_takeoff_cmd(name, z)
+
+    def _set_land(self, name: str, z: float) -> None:
+        with self._lock:
+            self.sim.set_land_cmd(name, z)
+
     def _on_fault(self, msg: String) -> None:
-        info = self.sim.inject_fault(msg.data)
+        with self._lock:
+            info = self.sim.inject_fault(msg.data)
         self.get_logger().warning(f'[SimNode fault] {info}')
 
-    def _on_sim_step(self) -> None:
-        self.sim.step(self._sim_dt)
-        self._step_tick += 1
-        if self._step_tick % self._pose_stride == 0:
-            self._on_publish_poses()
+    def _sim_loop(self) -> None:
+        next_t = time.monotonic()
+        last_pub_t = next_t
+        while not self._stop_event.is_set() and rclpy.ok():
+            with self._lock:
+                self.sim.step(self._sim_dt)
+                measured = self.sim.measured_positions(add_noise=True)
+            self._step_tick += 1
+            if self._step_tick % self._pose_stride == 0:
+                t_pub = time.monotonic()
+                if t_pub - last_pub_t > 0.10:
+                    self.get_logger().warning(
+                        f'Jitter en publicacion de poses: {t_pub - last_pub_t:.3f} s'
+                    )
+                last_pub_t = t_pub
+                self._publish_poses(measured)
+            if self._step_tick == 1 or self._step_tick % self._wall_stride == 0:
+                self._on_publish_wall()
+            next_t += self._sim_dt
+            while not self._stop_event.is_set():
+                rem = next_t - time.monotonic()
+                if rem <= 0.0:
+                    if rem < -0.05:
+                        next_t = time.monotonic()
+                    break
+                time.sleep(min(rem, 0.004))
 
-    def _on_publish_poses(self) -> None:
+    def destroy_node(self) -> bool:
+        self._stop_event.set()
+        if self._sim_thread.is_alive():
+            self._sim_thread.join(timeout=0.5)
+        return super().destroy_node()
+
+    def _publish_poses(self, measured: Dict[str, np.ndarray]) -> None:
         now_msg = self.get_clock().now().to_msg()
-        measured = self.sim.measured_positions(add_noise=True)
         self._pose_tick += 1
-        publish_tf = (self._pose_tick % 2 == 0)
+        publish_tf = (self._pose_tick % 5 == 0)
         for name, pos in measured.items():
             msg = PoseStamped()
             msg.header.stamp = now_msg

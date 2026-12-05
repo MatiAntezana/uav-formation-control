@@ -8,6 +8,7 @@ from typing import Dict, Iterable, Sequence
 import numpy as np
 from geometry_msgs.msg import PoseStamped, TwistStamped
 from rclpy.node import Node
+from rclpy.qos import QoSProfile, ReliabilityPolicy
 from std_msgs.msg import Float64
 
 from .config_model import TP2Config
@@ -58,14 +59,15 @@ class SimTopicBackend(CrazyflieBackend):
         self._takeoff_pubs: Dict[str, object] = {}
         self._land_pubs: Dict[str, object] = {}
 
+        cmd_qos = QoSProfile(depth=1, reliability=ReliabilityPolicy.BEST_EFFORT)
         for name in drone_names:
             vel_topic = cfg.topics.cmd_velocity_topic_template.format(name=name)
             pos_topic = cfg.topics.cmd_position_topic_template.format(name=name)
             to_topic = cfg.topics.cmd_takeoff_topic_template.format(name=name)
             ld_topic = cfg.topics.cmd_land_topic_template.format(name=name)
 
-            self._vel_pubs[name] = node.create_publisher(TwistStamped, vel_topic, 10)
-            self._pos_pubs[name] = node.create_publisher(PoseStamped, pos_topic, 10)
+            self._vel_pubs[name] = node.create_publisher(TwistStamped, vel_topic, cmd_qos)
+            self._pos_pubs[name] = node.create_publisher(PoseStamped, pos_topic, cmd_qos)
             self._takeoff_pubs[name] = node.create_publisher(Float64, to_topic, 10)
             self._land_pubs[name] = node.create_publisher(Float64, ld_topic, 10)
 

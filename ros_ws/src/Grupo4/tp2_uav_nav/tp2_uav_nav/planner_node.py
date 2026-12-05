@@ -41,6 +41,11 @@ def serialize_plan(plan: MissionPlan) -> str:
                 'is_landing': bool(st.is_landing),
                 'active_drones': st.get_active_drones(),
                 'altitude_drones': st.get_altitude_drones(),
+                'waypoints': (
+                    {k: [p.tolist() for p in pts] for k, pts in st.waypoints.items()}
+                    if st.waypoints
+                    else None
+                ),
             }
             for st in plan.steps
         ],
@@ -66,6 +71,11 @@ def deserialize_plan(raw_json: str, wall: WallWindowGeometry) -> MissionPlan:
             is_landing=bool(st['is_landing']),
             active_drones=list(st['active_drones']) if 'active_drones' in st else None,
             altitude_drones=list(st['altitude_drones']) if 'altitude_drones' in st else None,
+            waypoints=(
+                {k: [np.array(p, dtype=float) for p in pts] for k, pts in st['waypoints'].items()}
+                if st.get('waypoints')
+                else None
+            ),
         )
         for st in data['steps']
     ]
