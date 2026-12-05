@@ -1,17 +1,4 @@
-"""Mecanismos de seguridad y monitor de parada de emergencia (E-Stop).
-
-Evalúa de manera continua las condiciones de riesgo exigidas en TP2:
-1. Colisión de cualquier CF con la PARED virtual (fuera de la VENTANA).
-2. Salida de cualquier CF fuera de los límites del ENTORNO.
-3. Ausencia de pose de algún CF durante más de 0,2 s (watchdog).
-4. Distancia entre cualquier par de CFs menor a 0,15 m.
-
-Incluye además mecanismos adicionales configurables:
-- Prevención de apilamiento vertical (efecto estela / downwash).
-- Altura mínima de vuelo durante etapas de crucero.
-- Parada de emergencia manual (tópico/servicio).
-- Watchdog opcional sobre la transformación T_v.
-"""
+"""Supervisor de seguridad y parada de emergencia (pared, entorno, timeout, colisión y downwash)."""
 
 from __future__ import annotations
 

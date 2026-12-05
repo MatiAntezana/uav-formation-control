@@ -1,14 +1,4 @@
-"""Nodo ROS 2 de visualización 3D en RViz2 para el sistema TP2 UAV.
-
-Publica en `/tp2/markers` (`visualization_msgs/msg/MarkerArray`):
-- Caja delimitadora del ENTORNO (4m x 4m x 2m parametrizado).
-- Malla 3D de la PARED virtual con abertura cilíndrica real de la VENTANA (r_v)
-  y anillo resaltado del contorno de la ventana.
-- Aeronaves Crazyflie, estelas de trayectoria recorrida y etiquetas.
-- Enlaces de distancia entre CFs coloreados dinámicamente según bandas de
-  seguridad/formación (verde [0.25, 0.30], cian > 0.30, naranja [0.15, 0.25), rojo < 0.15).
-- HUD flotante con estado de la misión y motivo de parada de emergencia.
-"""
+"""Publicador de marcadores 3D para RViz2 (entorno, pared/ventana, drones y enlaces)."""
 
 from __future__ import annotations
 
@@ -62,6 +52,11 @@ class VizNode(Node):
             reliability=ReliabilityPolicy.RELIABLE,
             durability=DurabilityPolicy.TRANSIENT_LOCAL,
         )
+        sensor_qos = QoSProfile(
+            depth=1,
+            reliability=ReliabilityPolicy.BEST_EFFORT,
+        )
+        self._viz_tick = 0
 
         self._pub = self.create_publisher(MarkerArray, '/tp2/markers', 10)
         self.create_subscription(
@@ -82,7 +77,7 @@ class VizNode(Node):
                 PoseStamped,
                 topic,
                 lambda msg, nm=name: self._on_pose(nm, msg),
-                10,
+                sensor_qos,
             )
 
         self.create_timer(0.1, self._on_timer)
@@ -216,8 +211,11 @@ class VizNode(Node):
     def _on_timer(self) -> None:
         stamp = self.get_clock().now().to_msg()
         arr = MarkerArray()
-        arr.markers.append(self._make_environment_box(stamp))
-        arr.markers.extend(self._make_wall_markers(stamp))
+        self._viz_tick += 1
+        # Publica la caja del entorno y la malla de la pared a 1 Hz (no 10 Hz) para no sobrecargar RViz2/DDS
+        if self._viz_tick == 1 or self._viz_tick % 10 == 0:
+            arr.markers.append(self._make_environment_box(stamp))
+            arr.markers.extend(self._make_wall_markers(stamp))
 
         palette: List[Tuple[float, float, float]] = [
             (0.15, 0.65, 1.0),

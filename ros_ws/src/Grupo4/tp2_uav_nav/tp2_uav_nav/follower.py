@@ -1,13 +1,4 @@
-"""Seguidor de trayectorias en formación sincronizado para Crazyflie.
-
-Combina tres mecanismos para mantener las distancias inter-CF dentro de la banda
-estricta [0.25, 0.30] m incluso ante inercia y perturbaciones:
-1. Reloj virtual sincronizado (progress regulation): frena el avance s(t) si
-   cualquier dron se rezaga respecto de la referencia.
-2. Controlador en lazo cerrado feedforward + proporcional de posición.
-3. Acoplamiento de consenso inter-CF (activo únicamente en pasos con formación)
-   que corrige el error relativo (p_j - p_i) - (o_j - o_i) entre pares.
-"""
+"""Seguidor sincronizado en formación con avance regulado y consenso entre pares."""
 
 from __future__ import annotations
 

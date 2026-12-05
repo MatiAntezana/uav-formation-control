@@ -1,20 +1,4 @@
-"""Nodo ROS 2 — Seguidor de trayectorias en formación (Módulo 2).
-
-Suscribe a:
-- Poses de cada CF (`geometry_msgs/msg/PoseStamped`, remapeables).
-- `/tp2/plan_json` (`std_msgs/msg/String`, transient_local) publicado por `planner_node`.
-- `/tp2/emergency_stop` (`std_msgs/msg/Bool`, transient_local) publicado por `safety_node`.
-- Transformación T_v (`geometry_msgs/msg/PoseStamped`) para metadatos del plan.
-
-Publica:
-- Comandos hacia los CF mediante `CrazyflieBackend` (simulador o Crazyswarm2).
-- `/tp2/mission_status` (`std_msgs/msg/String`): telemetría JSON de etapa, formación y distancias.
-- `/tp2/references` (`geometry_msgs/msg/PoseArray`): setpoints instantáneos para RViz2.
-
-Servicios:
-- `/tp2/start_mission` (`std_srvs/srv/Trigger`): inicia ejecución si `auto_start=false`.
-- `/tp2/abort_mission` (`std_srvs/srv/Trigger`): activa aterrizaje de emergencia.
-"""
+"""Nodo ROS 2 del seguidor de trayectorias en formación."""
 
 from __future__ import annotations
 
@@ -60,6 +44,10 @@ class FollowerNode(Node):
             reliability=ReliabilityPolicy.RELIABLE,
             durability=DurabilityPolicy.TRANSIENT_LOCAL,
         )
+        sensor_qos = QoSProfile(
+            depth=1,
+            reliability=ReliabilityPolicy.BEST_EFFORT,
+        )
 
         self._status_pub = self.create_publisher(String, self.cfg.topics.mission_status_topic, 10)
         self._ref_pub = self.create_publisher(PoseArray, self.cfg.topics.reference_topic, 10)
@@ -76,7 +64,7 @@ class FollowerNode(Node):
                 PoseStamped,
                 topic,
                 lambda msg, nm=name: self._on_pose(nm, msg),
-                10,
+                sensor_qos,
             )
 
         self.create_service(Trigger, '/tp2/start_mission', self._on_start_mission)

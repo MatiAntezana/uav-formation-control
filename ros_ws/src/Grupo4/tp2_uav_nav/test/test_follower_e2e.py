@@ -200,3 +200,43 @@ def test_e2e_progressive_join_1_to_2_to_3():
         final_p = res['final_positions'][nm]
         assert final_p[2] <= 0.05
         assert np.linalg.norm(final_p[:2] - orig[:2]) < 0.06
+
+
+def test_e2e_horizontal_ceiling_wall_level_3():
+    """Simulación cerrada 3 CFs atravesando ventana horizontal en techo (normal = [0, 0, 1])."""
+    cfg = TP2Config()
+    cfg.mission.level = 3
+    cfg.mission.cruise_altitude = 0.75
+    cfg.mission.origin_centroid = (-1.0, 0.0, 0.0)
+    cfg.mission.target_centroid = (1.0, 0.0, 1.65)
+    cfg.wall_window.wall_normal_axis = 'z'
+    cfg.wall_window.window_radius = 0.38
+    cfg.environment.planning_margin = 0.16
+    cfg.formation.window_standoff_extra = 0.10
+    wall = WallWindowGeometry.from_pose((0.0, 0.0, 1.15), (0.0, 0.0, 0.0, 1.0), cfg.wall_window)
+
+    res = run_closed_loop_sim(cfg, wall, max_time=140.0)
+    assert res['completed'], f'Techo horizontal no completo; estop={res["emergency"]}'
+    assert not res['emergency'].triggered, f'E-stop inesperado en techo: {res["emergency"].reason}'
+    assert res['dwell_max'] >= 1.98
+    assert cfg.formation.min_distance <= res['formation_min'] <= res['formation_max'] <= cfg.formation.max_distance
+    assert res['global_min_dist'] >= cfg.safety.min_inter_cf_distance + 0.05
+
+
+def test_e2e_tilted_45deg_wall_level_3():
+    """Simulación cerrada 3 CFs atravesando pared inclinada 45° en 3D."""
+    cfg = TP2Config()
+    cfg.mission.level = 3
+    cfg.mission.cruise_altitude = 0.75
+    cfg.mission.origin_centroid = (-1.1, 0.0, 0.0)
+    cfg.mission.target_centroid = (1.1, 0.0, 1.55)
+    cfg.wall_window.wall_normal_axis = 'x'
+    half = -0.5 * np.deg2rad(45.0)
+    q_pitch = (0.0, float(np.sin(half)), 0.0, float(np.cos(half)))
+    wall = WallWindowGeometry.from_pose((0.0, 0.0, 1.10), q_pitch, cfg.wall_window)
+
+    res = run_closed_loop_sim(cfg, wall, max_time=140.0)
+    assert res['completed'], f'Pared inclinada no completo; estop={res["emergency"]}'
+    assert not res['emergency'].triggered, f'E-stop inesperado en pared inclinada: {res["emergency"].reason}'
+    assert res['dwell_max'] >= 1.98
+    assert cfg.formation.min_distance <= res['formation_min'] <= res['formation_max'] <= cfg.formation.max_distance

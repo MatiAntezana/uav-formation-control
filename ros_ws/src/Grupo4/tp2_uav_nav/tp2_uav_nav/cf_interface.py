@@ -1,9 +1,4 @@
-"""Capa de abstracción para comandos Crazyflie (Simulador ROS 2, Crazyswarm2 y cflib).
-
-Desacopla los módulos de navegación (planificador, seguidor y seguridad) de la
-plataforma concreta de ejecución, permitiendo pasar de simulación a vuelo real
-cambiando únicamente el parámetro `topics.backend` y el mapeo de tópicos.
-"""
+"""Adaptadores de comandos Crazyflie para simulador local y crazyflie_interfaces."""
 
 from __future__ import annotations
 
@@ -161,7 +156,7 @@ class Crazyswarm2Backend(CrazyflieBackend):
 
         try:
             from crazyflie_interfaces.msg import FullState, Position, VelocityWorld
-            from crazyflie_interfaces.srv import GoTo, Land, Takeoff
+            from crazyflie_interfaces.srv import GoTo, Land, NotifySetpointsStop, Takeoff
 
             self._Position = Position
             self._VelocityWorld = VelocityWorld
@@ -169,7 +164,10 @@ class Crazyswarm2Backend(CrazyflieBackend):
             self._Takeoff = Takeoff
             self._Land = Land
             self._GoTo = GoTo
+            self._NotifySetpointsStop = NotifySetpointsStop
             self._has_cs2 = True
+            self._notify_stop_clients: Dict[str, object] = {}
+            self._streaming_low_level: Dict[str, bool] = {nm: False for nm in drone_names}
 
             for name in drone_names:
                 self._pos_pubs[name] = node.create_publisher(Position, f'/{name}/cmd_position', 10)
@@ -178,12 +176,29 @@ class Crazyswarm2Backend(CrazyflieBackend):
                 self._takeoff_clients[name] = node.create_client(Takeoff, f'/{name}/takeoff')
                 self._land_clients[name] = node.create_client(Land, f'/{name}/land')
                 self._goto_clients[name] = node.create_client(GoTo, f'/{name}/go_to')
+                self._notify_stop_clients[name] = node.create_client(
+                    NotifySetpointsStop, f'/{name}/notify_setpoints_stop'
+                )
             node.get_logger().info('Backend Crazyswarm2 inicializado con crazyflie_interfaces.')
         except ImportError:
+            self._notify_stop_clients = {}
+            self._streaming_low_level = {}
             node.get_logger().warning(
                 'crazyflie_interfaces no disponible en este entorno; '
                 'Crazyswarm2Backend usara los topicos ROS 2 estandar (SimTopicBackend).'
             )
+
+    def _release_low_level_if_needed(self, name: str) -> None:
+        """Devuelve control al high-level commander antes de takeoff/land/go_to."""
+        if not self._has_cs2 or not self._streaming_low_level.get(name, False):
+            return
+        client = self._notify_stop_clients.get(name)
+        if client is not None:
+            req = self._NotifySetpointsStop.Request()
+            req.group_mask = 0
+            req.remain_valid_millisecs = 100
+            client.call_async(req)
+        self._streaming_low_level[name] = False
 
     def send_command(self, cmd: DroneCommand) -> None:
         if not self._has_cs2:
@@ -195,10 +210,14 @@ class Crazyswarm2Backend(CrazyflieBackend):
         mode = self._cfg.control.control_mode.lower()
         if mode == 'full_state':
             msg = self._FullState()
+            if hasattr(msg, 'header'):
+                msg.header.stamp = self._node.get_clock().now().to_msg()
+                msg.header.frame_id = self._cfg.topics.frame_id
             msg.pose.position.x, msg.pose.position.y, msg.pose.position.z = map(float, cmd.position)
             msg.twist.linear.x, msg.twist.linear.y, msg.twist.linear.z = map(float, cmd.velocity)
             msg.acc.x, msg.acc.y, msg.acc.z = map(float, cmd.acceleration)
             self._full_pubs[cmd.name].publish(msg)
+            self._streaming_low_level[cmd.name] = True
         elif mode == 'velocity':
             self.cmd_velocity(cmd.name, cmd.velocity, yaw_rate=0.0)
         else:
@@ -208,6 +227,7 @@ class Crazyswarm2Backend(CrazyflieBackend):
         if not self._has_cs2:
             self._fallback.takeoff(name, target_height, duration)
             return
+        self._release_low_level_if_needed(name)
         req = self._Takeoff.Request()
         req.group_mask = 0
         req.height = float(target_height)
@@ -219,6 +239,7 @@ class Crazyswarm2Backend(CrazyflieBackend):
         if not self._has_cs2:
             self._fallback.land(name, target_height, duration)
             return
+        self._release_low_level_if_needed(name)
         req = self._Land.Request()
         req.group_mask = 0
         req.height = float(target_height)
@@ -230,6 +251,7 @@ class Crazyswarm2Backend(CrazyflieBackend):
         if not self._has_cs2:
             self._fallback.go_to(name, position, yaw, duration)
             return
+        self._release_low_level_if_needed(name)
         req = self._GoTo.Request()
         req.group_mask = 0
         req.relative = False
@@ -244,18 +266,26 @@ class Crazyswarm2Backend(CrazyflieBackend):
             self._fallback.cmd_position(name, position, yaw)
             return
         msg = self._Position()
+        if hasattr(msg, 'header'):
+            msg.header.stamp = self._node.get_clock().now().to_msg()
+            msg.header.frame_id = self._cfg.topics.frame_id
         msg.x, msg.y, msg.z = map(float, position)
         msg.yaw = float(yaw)
         self._pos_pubs[name].publish(msg)
+        self._streaming_low_level[name] = True
 
     def cmd_velocity(self, name: str, velocity: Sequence[float], yaw_rate: float = 0.0) -> None:
         if not self._has_cs2:
             self._fallback.cmd_velocity(name, velocity, yaw_rate)
             return
         msg = self._VelocityWorld()
+        if hasattr(msg, 'header'):
+            msg.header.stamp = self._node.get_clock().now().to_msg()
+            msg.header.frame_id = self._cfg.topics.frame_id
         msg.vel.x, msg.vel.y, msg.vel.z = map(float, velocity)
         msg.yaw_rate = float(yaw_rate)
         self._vel_pubs[name].publish(msg)
+        self._streaming_low_level[name] = True
 
     def emergency_land_all(self, drone_names: Iterable[str], duration: float = 1.5) -> None:
         for name in drone_names:

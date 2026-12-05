@@ -1,11 +1,4 @@
-"""Geometría SE(3), entorno acotado, pared virtual, ventana cilíndrica y formación.
-
-Implementa las operaciones en el grupo de Lie SE(3) / SO(3) usando NumPy puro:
-- Transformación T_v = [R_v, t_v; 0, 1] entre marco global y marco de la ventana.
-- Distancia firmada al plano de la pared y distancia radial al eje de la ventana.
-- Verificación de límites del ENTORNO, colisión con PARED, distancia de seguridad D_P,
-  banda de formación [0.25, 0.30] m y restricción anti-downwash.
-"""
+"""Geometría SE(3) de la pared/ventana, límites del entorno, formación y downwash."""
 
 from __future__ import annotations
 
@@ -273,6 +266,21 @@ def formation_circumradius(num_drones: int, cfg: FormationConfig) -> float:
     """Radio circunscrito horizontal de la formación."""
     offsets = formation_offsets(num_drones, cfg)
     return max(float(np.linalg.norm(o[:2])) for o in offsets)
+
+
+def formation_normal_extent(num_drones: int, cfg: FormationConfig, normal: Sequence[float]) -> float:
+    """Proyección máxima de los offsets horizontales de formación sobre la normal de la pared.
+
+    Para pared vertical vale ~R_form; para pared horizontal (techo, n=[0,0,1]) vale 0.0 m.
+    """
+    if num_drones <= 1:
+        return 0.0
+    n = np.asarray(normal, dtype=float).reshape(3)
+    norm_n = float(np.linalg.norm(n))
+    if norm_n < 1e-9:
+        return 0.0
+    n = n / norm_n
+    return max(abs(float(np.dot(o, n))) for o in formation_offsets(num_drones, cfg))
 
 
 def pairwise_distances(positions: Dict[str, np.ndarray]) -> List[Tuple[str, str, float]]:

@@ -1,9 +1,4 @@
-"""Modelos de configuración parametrizada para el sistema TP2 UAV.
-
-Todas las variables físicas, geométricas, de misión, de formación, de control
-y de seguridad se cargan desde archivos YAML / parámetros ROS 2 para permitir
-su ajuste directo durante los turnos de vuelo real sin tocar el código.
-"""
+"""Carga de parámetros YAML y overrides de ROS 2 para tp2_uav_nav."""
 
 from __future__ import annotations
 

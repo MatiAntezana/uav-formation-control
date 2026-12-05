@@ -1,14 +1,4 @@
-"""Nodo simulador 3D multi-Crazyflie en ROS 2 (entorno de validación previo a vuelo real).
-
-Simula la cinemática/dinámica de 1 a 3 aeronaves Crazyflie con:
-- Inercia de velocidad de primer orden (constante de tiempo configurable `tau_velocity`).
-- Soporte para comandos de velocidad (`TwistStamped`), posición (`PoseStamped`),
-  `takeoff` (`Float64`) y `land` (`Float64`).
-- Publicación de poses en `geometry_msgs/msg/PoseStamped` y transformación T_v en
-  `geometry_msgs/msg/PoseStamped`, idénticos a la arquitectura de vuelo real.
-- Inyección opcional de fallas en vivo (`/sim/inject_fault`) para validar los
-  4 disparadores de parada de emergencia durante la demostración.
-"""
+"""Simulador 3D multi-Crazyflie en ROS 2 con dinámica de primer orden e inyección de fallas."""
 
 from __future__ import annotations
 
@@ -19,6 +9,7 @@ import numpy as np
 import rclpy
 from geometry_msgs.msg import PoseStamped, TransformStamped, TwistStamped
 from rclpy.node import Node
+from rclpy.qos import QoSProfile, ReliabilityPolicy
 from std_msgs.msg import Float64, String
 from tf2_ros import TransformBroadcaster
 
@@ -188,10 +179,11 @@ class SimNode(Node):
         self.drone_names = self.sim.drone_names
         self._tf_broadcaster = TransformBroadcaster(self)
 
+        sensor_qos = QoSProfile(depth=1, reliability=ReliabilityPolicy.BEST_EFFORT)
         self._wall_pub = self.create_publisher(PoseStamped, self.cfg.topics.wall_transform_topic, 10)
         self._pose_pubs = {
             name: self.create_publisher(
-                PoseStamped, self.cfg.topics.pose_topic_template.format(name=name), 10
+                PoseStamped, self.cfg.topics.pose_topic_template.format(name=name), sensor_qos
             )
             for name in self.drone_names
         }
@@ -229,9 +221,10 @@ class SimNode(Node):
         self.create_subscription(String, '/sim/inject_fault', self._on_fault, 10)
 
         self._sim_dt = 1.0 / max(self.cfg.sim.rate_hz, 10.0)
+        self._pose_stride = max(1, int(round(self.cfg.sim.rate_hz / max(self.cfg.sim.pose_publish_hz, 5.0))))
+        self._step_tick = 0
         self._pose_tick = 0
         self.create_timer(self._sim_dt, self._on_sim_step)
-        self.create_timer(1.0 / max(self.cfg.sim.pose_publish_hz, 5.0), self._on_publish_poses)
         self.create_timer(1.0 / max(self.cfg.sim.wall_publish_hz, 1.0), self._on_publish_wall)
 
         self.get_logger().info(
@@ -245,6 +238,9 @@ class SimNode(Node):
 
     def _on_sim_step(self) -> None:
         self.sim.step(self._sim_dt)
+        self._step_tick += 1
+        if self._step_tick % self._pose_stride == 0:
+            self._on_publish_poses()
 
     def _on_publish_poses(self) -> None:
         now_msg = self.get_clock().now().to_msg()

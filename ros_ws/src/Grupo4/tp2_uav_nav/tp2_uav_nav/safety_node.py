@@ -1,18 +1,4 @@
-"""Nodo ROS 2 — Monitor de seguridad y parada de emergencia (Módulo 3).
-
-Supervisa de forma independiente al seguidor todas las aeronaves activas y la
-transformación T_v de PARED/VENTANA. Ante cualquier condición de riesgo:
-1. Colisión con la PARED (fuera de la VENTANA).
-2. Vuelo fuera de los límites del ENTORNO.
-3. Pérdida de pose de algún CF durante > 0,2 s.
-4. Distancia entre CFs < 0,15 m.
-5. Mecanismos adicionales (downwash, altura mínima en crucero, E-stop manual).
-
-Acción ante emergencia:
-- Publica `True` en `/tp2/emergency_stop` y el motivo en `/tp2/emergency_reason`.
-- Imprime en pantalla el motivo exacto de la parada de emergencia.
-- Envía aterrizaje inmediato a TODAS las aeronaves a través del backend Crazyflie.
-"""
+"""Nodo ROS 2 de seguridad: supervisa poses y T_v y dispara parada de emergencia global."""
 
 from __future__ import annotations
 
@@ -56,6 +42,10 @@ class SafetyNode(Node):
             reliability=ReliabilityPolicy.RELIABLE,
             durability=DurabilityPolicy.TRANSIENT_LOCAL,
         )
+        sensor_qos = QoSProfile(
+            depth=1,
+            reliability=ReliabilityPolicy.BEST_EFFORT,
+        )
 
         self._estop_pub = self.create_publisher(Bool, self.cfg.topics.emergency_stop_topic, latched_qos)
         self._reason_pub = self.create_publisher(String, self.cfg.topics.emergency_reason_topic, latched_qos)
@@ -75,7 +65,7 @@ class SafetyNode(Node):
                 PoseStamped,
                 topic,
                 lambda msg, nm=name: self._on_pose(nm, msg),
-                10,
+                sensor_qos,
             )
 
         self.create_service(Trigger, '/tp2/emergency_stop', self._on_manual_estop)

@@ -135,3 +135,61 @@ def test_planner_progressive_join_1_to_2_to_3():
                 active_pos = {nm: pos[nm] for nm in active}
                 for _, _, d in pairwise_distances(active_pos):
                     assert cfg.formation.min_distance <= d <= cfg.formation.max_distance
+
+
+def test_planner_horizontal_ceiling_wall_no_downwash():
+    """Pared horizontal tipo techo (normal = [0, 0, 1]) con 3 CFs y cero downwash."""
+    cfg = TP2Config()
+    cfg.mission.level = 3
+    cfg.mission.cruise_altitude = 0.75
+    cfg.mission.origin_centroid = (-1.0, 0.0, 0.0)
+    cfg.mission.target_centroid = (1.0, 0.0, 1.65)
+    cfg.wall_window.wall_normal_axis = 'z'
+    wall = WallWindowGeometry.from_pose((0.0, 0.0, 1.15), (0.0, 0.0, 0.0, 1.0), cfg.wall_window)
+    assert np.allclose(wall.normal, [0.0, 0.0, 1.0], atol=1e-6)
+
+    plan = MissionPlanner(cfg).plan(wall)
+    assert plan.crosses_wall
+    for st in plan.steps:
+        for s in np.linspace(0.0, 1.0, 15):
+            pos, _, _ = st.evaluate(float(s))
+            for nm, p in pos.items():
+                assert is_within_environment(p, cfg.environment), f'{nm} fuera de entorno en {st.stage}: {p}'
+                assert not wall.collides_with_wall(p), f'{nm} colisiona techo en {st.stage}: {p}'
+                if st.enforce_min_altitude:
+                    assert p[2] >= cfg.mission.min_flight_altitude - 1e-6
+            for a, b, d in pairwise_distances(pos):
+                assert d >= cfg.safety.min_inter_cf_distance + 0.05
+                if st.in_formation:
+                    assert cfg.formation.min_distance <= d <= cfg.formation.max_distance
+            dw = check_downwash_violation(pos, cfg.safety.downwash_xy_radius, cfg.safety.downwash_z_delta)
+            assert dw == [], f'Downwash detectado en techo ({st.stage}, {st.description}): {dw}'
+
+
+def test_planner_tilted_45deg_wall_3d_no_downwash():
+    """Pared inclinada 45° en 3D (pitch sobre eje Y) con 3 CFs y cero downwash."""
+    cfg = TP2Config()
+    cfg.mission.level = 3
+    cfg.mission.cruise_altitude = 0.75
+    cfg.mission.origin_centroid = (-1.1, 0.0, 0.0)
+    cfg.mission.target_centroid = (1.1, 0.0, 1.55)
+    cfg.wall_window.wall_normal_axis = 'x'
+    # Rotación de -45° alrededor de Y -> normal = [cos(45), 0, sin(45)]
+    half = -0.5 * np.deg2rad(45.0)
+    q_pitch = (0.0, float(np.sin(half)), 0.0, float(np.cos(half)))
+    wall = WallWindowGeometry.from_pose((0.0, 0.0, 1.10), q_pitch, cfg.wall_window)
+    assert abs(wall.normal[2]) > 0.65
+
+    plan = MissionPlanner(cfg).plan(wall)
+    assert plan.crosses_wall
+    for st in plan.steps:
+        for s in np.linspace(0.0, 1.0, 15):
+            pos, _, _ = st.evaluate(float(s))
+            for p in pos.values():
+                assert is_within_environment(p, cfg.environment)
+                assert not wall.collides_with_wall(p)
+            for _, _, d in pairwise_distances(pos):
+                assert d >= cfg.safety.min_inter_cf_distance + 0.05
+                if st.in_formation:
+                    assert cfg.formation.min_distance <= d <= cfg.formation.max_distance
+            assert check_downwash_violation(pos, cfg.safety.downwash_xy_radius, cfg.safety.downwash_z_delta) == []
