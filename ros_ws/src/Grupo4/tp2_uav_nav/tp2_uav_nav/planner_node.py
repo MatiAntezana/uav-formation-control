@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from typing import Dict, Optional
+from typing import Dict, Optional, Tuple
 
 import numpy as np
 import rclpy
@@ -46,6 +46,13 @@ def serialize_plan(plan: MissionPlan) -> str:
                     if st.waypoints
                     else None
                 ),
+                'blend_radius': float(st.blend_radius),
+                'ramp_fraction': float(st.ramp_fraction),
+                'arc_slices': (
+                    {k: [float(v[0]), float(v[1])] for k, v in st.arc_slices.items()}
+                    if st.arc_slices is not None
+                    else None
+                ),
             }
             for st in plan.steps
         ],
@@ -74,6 +81,13 @@ def deserialize_plan(raw_json: str, wall: WallWindowGeometry) -> MissionPlan:
             waypoints=(
                 {k: [np.array(p, dtype=float) for p in pts] for k, pts in st['waypoints'].items()}
                 if st.get('waypoints')
+                else None
+            ),
+            blend_radius=float(st.get('blend_radius', 0.18)),
+            ramp_fraction=float(st.get('ramp_fraction', 0.25)),
+            arc_slices=(
+                {k: (float(v[0]), float(v[1])) for k, v in st['arc_slices'].items()}
+                if st.get('arc_slices') is not None
                 else None
             ),
         )

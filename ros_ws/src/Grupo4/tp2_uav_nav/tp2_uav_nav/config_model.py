@@ -59,6 +59,7 @@ class MissionConfig:
     landing_z_threshold: float = 0.05     # Altura a partir de la cual se considera aterrizado [m]
     auto_start: bool = True               # Iniciar misión automáticamente al recibir poses + T_v
     progressive_join: bool = False        # Modo progresivo: 1 CF -> suma 2do -> suma 3ro en ciclos sucesivos
+    target_duration: float = 0.0          # Tiempo objetivo total de misión [s] (0.0 = mínimo factible)
 
     @property
     def active_drones(self) -> List[str]:
@@ -77,7 +78,8 @@ class FormationConfig:
     max_distance: float = 0.30            # Distancia máxima exigida en formación [m]
     nominal_distance: float = 0.275       # Distancia objetivo (centro de la banda [0.25, 0.30])
     heading_rad: float = 0.0              # Orientación horizontal base de la formación [rad]
-    queue_lateral_spacing: float = 0.38   # Separación lateral en cola pre/post ventana (> max_distance)
+    single_file_spacing: float = 0.40     # Separación en fila india al cruzar la ventana (> max_distance) [m]
+    queue_lateral_spacing: float = 0.38   # Separación lateral en cola (fallback para paredes de techo/inclinadas)
     window_standoff_extra: float = 0.12   # Margen adicional de staging respecto a la pared [m]
     transit_min_clearance: float = 0.24   # Distancia mínima entre trayectorias de transición [m]
 

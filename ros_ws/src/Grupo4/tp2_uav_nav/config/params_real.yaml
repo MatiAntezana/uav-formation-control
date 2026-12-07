@@ -37,12 +37,14 @@ mission:
   landing_z_threshold: 0.06
   auto_start: false             # En laboratorio iniciar explícitamente vía /tp2/start_mission
   progressive_join: false       # Cambiar a true para incorporación progresiva 1 -> 2 -> 3 CFs
+  target_duration: 0.0          # Tiempo objetivo total de misión [s] (0.0 = mínimo factible)
 
 formation:
   min_distance: 0.25
   max_distance: 0.30
   nominal_distance: 0.275
   heading_rad: 0.0
+  single_file_spacing: 0.40     # Separación en fila india al cruzar la ventana (> 0.30 m) [m]
   queue_lateral_spacing: 0.40
   window_standoff_extra: 0.15
   transit_min_clearance: 0.25

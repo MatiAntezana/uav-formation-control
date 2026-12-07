@@ -193,3 +193,63 @@ def test_planner_tilted_45deg_wall_3d_no_downwash():
                 if st.in_formation:
                     assert cfg.formation.min_distance <= d <= cfg.formation.max_distance
             assert check_downwash_violation(pos, cfg.safety.downwash_xy_radius, cfg.safety.downwash_z_delta) == []
+
+
+def test_planner_single_file_window_crossing_moves_all_drones_simultaneously():
+    """En pared vertical/rotada, los 3 CFs cruzan la ventana en un solo paso en fila india."""
+    cfg = TP2Config()
+    cfg.mission.level = 3
+    cfg.mission.origin_centroid = (-1.2, 0.0, 0.0)
+    cfg.mission.target_centroid = (1.2, 0.0, 1.0)
+    wall = WallWindowGeometry.from_pose((0.0, 0.0, 1.0), (0.0, 0.0, 0.0, 1.0), cfg.wall_window)
+
+    plan = MissionPlanner(cfg).plan(wall)
+    cross_out = [st for st in plan.steps if st.stage == MissionStage.WINDOW_CROSS_OUT]
+    cross_ret = [st for st in plan.steps if st.stage == MissionStage.WINDOW_CROSS_RET]
+
+    # Un único paso simultáneo de ida y uno de vuelta (en lugar de 3 pasos 1 a 1)
+    assert len(cross_out) == 1
+    assert len(cross_ret) == 1
+
+    for st in (cross_out[0], cross_ret[0]):
+        assert not st.in_formation
+        for s in np.linspace(0.1, 0.9, 17):
+            pos, vel, acc = st.evaluate(float(s))
+            # Todos los drones se mueven en simultáneo durante el cruce en fila india
+            for nm, v in vel.items():
+                assert np.linalg.norm(v) > 0.05, f'{nm} detenido durante cruce single_file en s={s}'
+            for nm, a in acc.items():
+                assert np.linalg.norm(a) <= cfg.control.max_acceleration + 0.02
+            # Fuera de banda de formación ([0.25, 0.30] m): separación >= 0.35 m
+            for _, _, d in pairwise_distances(pos):
+                assert d >= cfg.formation.max_distance + 0.05
+
+
+def test_planner_respects_dynamic_limits_and_target_duration():
+    """Verifica ||v|| <= v_max, ||a|| <= a_max y escalado exacto a target_duration."""
+    cfg = TP2Config()
+    cfg.mission.level = 3
+    cfg.mission.origin_centroid = (-1.2, 0.0, 0.0)
+    cfg.mission.target_centroid = (1.2, 0.0, 1.0)
+    wall = WallWindowGeometry.from_pose((0.0, 0.0, 1.0), (0.0, 0.0, 0.0, 1.0), cfg.wall_window)
+
+    plan_fast = MissionPlanner(cfg).plan(wall)
+    v_peak, a_peak = plan_fast.max_dynamics()
+    v_cap = max(
+        cfg.control.max_velocity,
+        cfg.control.formation_max_velocity,
+        cfg.control.window_max_velocity,
+        cfg.control.takeoff_speed,
+        cfg.control.landing_speed,
+    )
+    assert v_peak <= v_cap + 0.02
+    assert a_peak <= cfg.control.max_acceleration + 0.05
+
+    # Escalar a un tiempo objetivo mayor mantiene la factibilidad y cumple el tiempo pedido
+    requested_t = plan_fast.total_duration + 8.0
+    cfg.mission.target_duration = requested_t
+    plan_timed = MissionPlanner(cfg).plan(wall)
+    assert np.isclose(plan_timed.total_duration, requested_t, atol=1e-2)
+    v_peak2, a_peak2 = plan_timed.max_dynamics()
+    assert v_peak2 < v_peak
+    assert a_peak2 < a_peak
