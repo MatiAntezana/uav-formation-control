@@ -26,7 +26,9 @@ def generate_launch_description() -> LaunchDescription:
     control_mode = LaunchConfiguration('control_mode')
     open_loop = LaunchConfiguration('open_loop')
     progressive_join = LaunchConfiguration('progressive_join')
+    auto_start = LaunchConfiguration('auto_start')
     use_viz = LaunchConfiguration('viz')
+    use_mocap_bridge = LaunchConfiguration('mocap_bridge')
 
     common_params = [{
         'config_file': config_file,
@@ -36,6 +38,7 @@ def generate_launch_description() -> LaunchDescription:
         'control_mode': control_mode,
         'open_loop': ParameterValue(open_loop, value_type=str),
         'progressive_join': progressive_join,
+        'auto_start': ParameterValue(auto_start, value_type=str),
     }]
 
     return LaunchDescription([
@@ -46,7 +49,17 @@ def generate_launch_description() -> LaunchDescription:
         DeclareLaunchArgument('control_mode', default_value='', description='velocity | position | full_state'),
         DeclareLaunchArgument('open_loop', default_value='', description='true | false (vacio = usar YAML)'),
         DeclareLaunchArgument('progressive_join', default_value='false', description='true | false (incorporacion 1->2->3)'),
+        DeclareLaunchArgument('auto_start', default_value='', description='true | false (vacio = usar YAML)'),
         DeclareLaunchArgument('viz', default_value='true', description='Lanzar viz_node para RViz2'),
+        DeclareLaunchArgument('mocap_bridge', default_value='true', description='Puente /poses -> PoseStamped (drones + Ventana1)'),
+        Node(
+            package='tp2_uav_nav',
+            executable='mocap_bridge_node',
+            name='mocap_bridge_node',
+            output='screen',
+            parameters=common_params,
+            condition=IfCondition(use_mocap_bridge),
+        ),
         Node(
             package='tp2_uav_nav',
             executable='planner_node',

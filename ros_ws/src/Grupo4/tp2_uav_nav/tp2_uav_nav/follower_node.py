@@ -7,7 +7,7 @@ from typing import Dict, Optional
 
 import numpy as np
 import rclpy
-from geometry_msgs.msg import Pose, PoseArray, PoseStamped
+from geometry_msgs.msg import PointStamped, Pose, PoseArray, PoseStamped
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from std_msgs.msg import Bool, String
@@ -31,11 +31,14 @@ class FollowerNode(Node):
 
         self._wall: Optional[WallWindowGeometry] = None
         self._plan_raw: Optional[str] = None
+        self._loaded_plan_raw: Optional[str] = None
         self._plan: Optional[MissionPlan] = None
         self._follower: Optional[FormationFollower] = None
         self._poses: Dict[str, np.ndarray] = {}
         self._mission_started: bool = False
         self._emergency_stop: bool = False
+        self._estop_land_sent: bool = False
+        self._done_handled: bool = False
         self._last_stage: Optional[MissionStage] = None
         self._last_tick: Optional[float] = None
 
@@ -48,14 +51,23 @@ class FollowerNode(Node):
             depth=1,
             reliability=ReliabilityPolicy.BEST_EFFORT,
         )
+        wall_qos = QoSProfile(
+            depth=10,
+            reliability=ReliabilityPolicy.BEST_EFFORT,
+        )
 
         self._status_pub = self.create_publisher(String, self.cfg.topics.mission_status_topic, 10)
         self._ref_pub = self.create_publisher(PoseArray, self.cfg.topics.reference_topic, 10)
+        self._lab_ref_pubs: Dict[str, object] = {}
+        if self.cfg.topics.lab_reference_topic_template:
+            for name in self.drone_names:
+                ref_topic = self.cfg.topics.lab_reference_topic_template.format(name=name)
+                self._lab_ref_pubs[name] = self.create_publisher(PointStamped, ref_topic, 10)
 
         self.create_subscription(String, '/tp2/plan_json', self._on_plan, latched_qos)
         self.create_subscription(Bool, self.cfg.topics.emergency_stop_topic, self._on_estop, latched_qos)
         self.create_subscription(
-            PoseStamped, self.cfg.topics.wall_transform_topic, self._on_wall_transform, 10
+            PoseStamped, self.cfg.topics.wall_transform_topic, self._on_wall_transform, wall_qos
         )
 
         for name in self.drone_names:
@@ -100,10 +112,13 @@ class FollowerNode(Node):
     def _try_build_follower(self) -> None:
         if self._plan_raw is None or self._wall is None:
             return
-        if self._follower is not None and self._mission_started:
+        if self._follower is not None and (
+            self._mission_started or self._plan_raw == self._loaded_plan_raw
+        ):
             return
         self._plan = deserialize_plan(self._plan_raw, self._wall)
         self._follower = FormationFollower(self.cfg, self._plan)
+        self._loaded_plan_raw = self._plan_raw
         if self._emergency_stop:
             self._follower.trigger_emergency()
         self.get_logger().info(f'FollowerNode cargo plan con {len(self._plan.steps)} pasos.')
@@ -118,8 +133,20 @@ class FollowerNode(Node):
             self._emergency_stop = True
             if self._follower is not None:
                 self._follower.trigger_emergency()
-            self.backend.emergency_land_all(self.drone_names)
+            if not self._estop_land_sent:
+                self._estop_land_sent = True
+                self.backend.emergency_land_all(self.drone_names)
             self.get_logger().error('FollowerNode recibio E-STOP: aterrizaje inmediato enviado.')
+        elif not msg.data and self._emergency_stop:
+            self._emergency_stop = False
+            self._estop_land_sent = False
+            self._done_handled = False
+            self._mission_started = False
+            self._last_stage = None
+            self.backend.reset()
+            self._follower = None
+            self._try_build_follower()
+            self.get_logger().info('FollowerNode reiniciado tras reset_safety.')
 
     def _on_start_mission(self, _req: Trigger.Request, res: Trigger.Response) -> Trigger.Response:
         if self._emergency_stop:
@@ -130,6 +157,7 @@ class FollowerNode(Node):
             res.success = False
             res.message = 'Plan aun no recibido.'
             return res
+        self._done_handled = False
         self._mission_started = True
         res.success = True
         res.message = 'Mision iniciada.'
@@ -139,7 +167,9 @@ class FollowerNode(Node):
         self._emergency_stop = True
         if self._follower is not None:
             self._follower.trigger_emergency()
-        self.backend.emergency_land_all(self.drone_names)
+        if not self._estop_land_sent:
+            self._estop_land_sent = True
+            self.backend.emergency_land_all(self.drone_names)
         res.success = True
         res.message = 'Mision abortada: aterrizaje de emergencia ejecutado.'
         return res
@@ -154,7 +184,9 @@ class FollowerNode(Node):
         self._last_tick = now
 
         if self._emergency_stop:
-            self.backend.emergency_land_all(self.drone_names)
+            if not self._estop_land_sent:
+                self._estop_land_sent = True
+                self.backend.emergency_land_all(self.drone_names)
             self._publish_status(
                 stage=MissionStage.EMERGENCY_LAND,
                 step_index=self._follower.step_idx if self._follower else 0,
@@ -179,8 +211,14 @@ class FollowerNode(Node):
 
         out = self._follower.step(dt, self._poses)
 
-        for cmd in out.commands.values():
-            self.backend.send_command(cmd)
+        if out.completed:
+            if not self._done_handled:
+                for cmd in out.commands.values():
+                    self.backend.send_command(cmd)
+                self._done_handled = True
+        else:
+            for cmd in out.commands.values():
+                self.backend.send_command(cmd)
 
         if out.stage != self._last_stage:
             self._last_stage = out.stage
@@ -204,8 +242,9 @@ class FollowerNode(Node):
         )
 
     def _publish_references(self, refs: Dict[str, np.ndarray]) -> None:
+        stamp = self.get_clock().now().to_msg()
         arr = PoseArray()
-        arr.header.stamp = self.get_clock().now().to_msg()
+        arr.header.stamp = stamp
         arr.header.frame_id = self.cfg.topics.frame_id
         for name in self.drone_names:
             if name not in refs:
@@ -214,6 +253,13 @@ class FollowerNode(Node):
             p.position.x, p.position.y, p.position.z = map(float, refs[name])
             p.orientation.w = 1.0
             arr.poses.append(p)
+            lab_pub = self._lab_ref_pubs.get(name)
+            if lab_pub is not None:
+                pt = PointStamped()
+                pt.header.stamp = stamp
+                pt.header.frame_id = self.cfg.topics.frame_id
+                pt.point.x, pt.point.y, pt.point.z = map(float, refs[name])
+                lab_pub.publish(pt)
         self._ref_pub.publish(arr)
 
     def _publish_status(

@@ -92,6 +92,8 @@ class ControlConfig:
     control_mode: str = 'velocity'        # 'velocity', 'position', 'full_state', 'go_to'
     open_loop: bool = False               # True: referencias por tiempo sin feedback externo ni consenso
     open_loop_settle_time: float = 0.30   # Tiempo breve de asentamiento en transiciones clave [s]
+    use_high_level_takeoff_land: bool = False  # True: usa servicios takeoff/land de Crazyswarm2
+    high_level_land_height: float = 0.02  # Altura objetivo del servicio land en hardware real [m]
     max_velocity: float = 0.45            # Velocidad máxima en crucero [m/s]
     formation_max_velocity: float = 0.35  # Velocidad máxima en formación [m/s]
     window_max_velocity: float = 0.35     # Velocidad máxima cruzando la ventana [m/s]
@@ -119,6 +121,7 @@ class SafetyConfig:
     check_min_altitude_in_cruise: bool = True
     min_altitude_margin: float = 0.05     # Margen de tolerancia por debajo de 0.50 m antes de E-stop
     wall_collision_margin: float = 0.0    # Margen extra sobre Delta_P/2 + cf_collision_radius
+    ground_z_tolerance: float = 0.0       # Tolerancia bajo z_min en piso por ruido de Mocap [m]
 
 
 @dataclass
@@ -130,12 +133,15 @@ class TopicsConfig:
     wall_transform_topic: str = '/wall/transform'
     cmd_velocity_topic_template: str = '/{name}/cmd_velocity'
     cmd_position_topic_template: str = '/{name}/cmd_position'
+    cmd_full_state_topic_template: str = '/{name}/cmd_full_state'
     cmd_takeoff_topic_template: str = '/{name}/cmd_takeoff'
     cmd_land_topic_template: str = '/{name}/cmd_land'
     emergency_stop_topic: str = '/tp2/emergency_stop'
     emergency_reason_topic: str = '/tp2/emergency_reason'
     mission_status_topic: str = '/tp2/mission_status'
     reference_topic: str = '/tp2/references'
+    lab_estop_empty_topic: str = ''       # Opcional: tópico std_msgs/Empty (ej. /parada_emergencia)
+    lab_reference_topic_template: str = ''  # Opcional: PointStamped por dron (ej. /tp/{name}/referencia)
     backend: str = 'sim'                  # 'sim', 'crazyswarm2', 'cflib'
 
 

@@ -233,16 +233,21 @@ def clamp_to_environment(
     return p
 
 
-def formation_offsets(num_drones: int, cfg: FormationConfig) -> List[np.ndarray]:
+def formation_offsets(
+    num_drones: int,
+    cfg: FormationConfig,
+    heading_override: float | None = None,
+) -> List[np.ndarray]:
     """Devuelve offsets horizontales (dz = 0) que cumplen d_ij = d_nom in [0.25, 0.30] m.
 
     - N = 1: origen [0, 0, 0].
     - N = 2: segmento horizontal de longitud nominal_distance.
     - N = 3: triángulo equilátero horizontal de lado nominal_distance (todos los pares
-      equidistantes a d_nom y coplanares en Z para evitar downwash).
+      equidistantes a d_nom y coplanares en Z para evitar downwash), con el vértice
+      líder (k = 0) apuntando en dirección `heading`.
     """
     d = float(cfg.nominal_distance)
-    heading = float(cfg.heading_rad)
+    heading = float(cfg.heading_rad) if heading_override is None else float(heading_override)
     if num_drones == 1:
         return [np.zeros(3, dtype=float)]
     if num_drones == 2:
@@ -268,7 +273,12 @@ def formation_circumradius(num_drones: int, cfg: FormationConfig) -> float:
     return max(float(np.linalg.norm(o[:2])) for o in offsets)
 
 
-def formation_normal_extent(num_drones: int, cfg: FormationConfig, normal: Sequence[float]) -> float:
+def formation_normal_extent(
+    num_drones: int,
+    cfg: FormationConfig,
+    normal: Sequence[float],
+    heading_override: float | None = None,
+) -> float:
     """Proyección máxima de los offsets horizontales de formación sobre la normal de la pared.
 
     Para pared vertical vale ~R_form; para pared horizontal (techo, n=[0,0,1]) vale 0.0 m.
@@ -280,7 +290,10 @@ def formation_normal_extent(num_drones: int, cfg: FormationConfig, normal: Seque
     if norm_n < 1e-9:
         return 0.0
     n = n / norm_n
-    return max(abs(float(np.dot(o, n))) for o in formation_offsets(num_drones, cfg))
+    return max(
+        abs(float(np.dot(o, n)))
+        for o in formation_offsets(num_drones, cfg, heading_override=heading_override)
+    )
 
 
 def pairwise_distances(positions: Dict[str, np.ndarray]) -> List[Tuple[str, str, float]]:

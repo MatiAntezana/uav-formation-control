@@ -7,7 +7,7 @@ from typing import Dict, Optional, Tuple
 
 import numpy as np
 import rclpy
-from geometry_msgs.msg import PoseStamped
+from geometry_msgs.msg import PointStamped, PoseStamped
 from nav_msgs.msg import Path as RosPath
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
@@ -112,6 +112,7 @@ def load_node_config(node: Node) -> TP2Config:
     node.declare_parameter('control_mode', '')
     node.declare_parameter('open_loop', '')
     node.declare_parameter('progressive_join', False)
+    node.declare_parameter('auto_start', '')
 
     cfg_file = str(node.get_parameter('config_file').value)
     cfg = load_config(cfg_file) if cfg_file else TP2Config()
@@ -136,6 +137,11 @@ def load_node_config(node: Node) -> TP2Config:
         overrides['control.open_loop'] = False
     if bool(node.get_parameter('progressive_join').value):
         overrides['mission.progressive_join'] = True
+    auto_start_str = str(node.get_parameter('auto_start').value).strip().lower()
+    if auto_start_str in ('true', '1', 'yes'):
+        overrides['mission.auto_start'] = True
+    elif auto_start_str in ('false', '0', 'no'):
+        overrides['mission.auto_start'] = False
 
     return apply_flat_overrides(cfg, overrides)
 
@@ -152,6 +158,7 @@ class PlannerNode(Node):
         self._wall: Optional[WallWindowGeometry] = None
         self._measured_poses: Dict[str, np.ndarray] = {}
         self._plan_published: bool = False
+        self._mission_active: bool = False
 
         latched_qos = QoSProfile(
             depth=1,
@@ -160,6 +167,10 @@ class PlannerNode(Node):
         )
         sensor_qos = QoSProfile(
             depth=1,
+            reliability=ReliabilityPolicy.BEST_EFFORT,
+        )
+        wall_qos = QoSProfile(
+            depth=10,
             reliability=ReliabilityPolicy.BEST_EFFORT,
         )
 
@@ -173,7 +184,7 @@ class PlannerNode(Node):
             PoseStamped,
             self.cfg.topics.wall_transform_topic,
             self._on_wall_transform,
-            10,
+            wall_qos,
         )
         for name in self.drone_names:
             topic = self.cfg.topics.pose_topic_template.format(name=name)
@@ -184,10 +195,29 @@ class PlannerNode(Node):
                 sensor_qos,
             )
 
+        self.create_subscription(
+            PoseStamped,
+            '/goal_pose',
+            self._on_goal_pose,
+            10,
+        )
+        self.create_subscription(
+            PointStamped,
+            '/clicked_point',
+            self._on_clicked_point,
+            10,
+        )
+        self.create_subscription(
+            String,
+            self.cfg.topics.mission_status_topic,
+            self._on_mission_status,
+            10,
+        )
         self.create_service(Trigger, '/tp2/replan', self._on_replan)
         self.get_logger().info(
             f'PlannerNode listo | Nivel {self.cfg.mission.level} ({self.drone_names}) | '
-            f'esperando T_v en {self.cfg.topics.wall_transform_topic}'
+            f'esperando T_v en {self.cfg.topics.wall_transform_topic} | '
+            'escuchando /goal_pose y /clicked_point de RViz2'
         )
 
     def _on_wall_transform(self, msg: PoseStamped) -> None:
@@ -249,6 +279,56 @@ class PlannerNode(Node):
         )
         self.get_logger().info(summary)
         return True, summary
+
+    def _on_mission_status(self, msg: String) -> None:
+        try:
+            data = json.loads(msg.data)
+            stage = str(data.get('stage', 'IDLE'))
+            self._mission_active = stage not in ('IDLE', 'DONE', 'EMERGENCY_LAND')
+        except Exception:
+            pass
+
+    def _update_target_and_replan(self, x: float, y: float, z_in: float, source: str) -> None:
+        if self._mission_active:
+            self.get_logger().warning(
+                f'Ignorando nuevo objetivo desde {source}: la mision ya esta en vuelo.'
+            )
+            return
+        env = self.cfg.environment
+        z_default = max(
+            float(self.cfg.mission.target_centroid[2]),
+            float(self.cfg.mission.cruise_altitude),
+            float(self.cfg.mission.min_flight_altitude),
+        )
+        z_use = float(z_in) if float(z_in) >= float(self.cfg.mission.min_flight_altitude) else z_default
+        z_use = float(np.clip(z_use, self.cfg.mission.min_flight_altitude, env.z_max - env.planning_margin))
+        x_use = float(np.clip(x, env.x_min + env.planning_margin, env.x_max - env.planning_margin))
+        y_use = float(np.clip(y, env.y_min + env.planning_margin, env.y_max - env.planning_margin))
+
+        prev_centroid = self.cfg.mission.target_centroid
+        prev_targets = self.cfg.mission.targets
+        self.cfg.mission.target_centroid = (x_use, y_use, z_use)
+        self.cfg.mission.targets = ()
+        self._plan_published = False
+        ok, msg = self._try_generate_and_publish()
+        if ok:
+            self.get_logger().info(
+                f'Objetivo actualizado desde {source}: ({x_use:.2f}, {y_use:.2f}, {z_use:.2f}) m -> {msg}'
+            )
+        else:
+            self.cfg.mission.target_centroid = prev_centroid
+            self.cfg.mission.targets = prev_targets
+            self.get_logger().warning(
+                f'No se pudo replanificar con objetivo ({x_use:.2f}, {y_use:.2f}, {z_use:.2f}): {msg}'
+            )
+
+    def _on_goal_pose(self, msg: PoseStamped) -> None:
+        p = msg.pose.position
+        self._update_target_and_replan(p.x, p.y, p.z, '/goal_pose')
+
+    def _on_clicked_point(self, msg: PointStamped) -> None:
+        p = msg.point
+        self._update_target_and_replan(p.x, p.y, p.z, '/clicked_point')
 
     def _on_replan(self, _req: Trigger.Request, res: Trigger.Response) -> Trigger.Response:
         self._plan_published = False

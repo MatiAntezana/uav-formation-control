@@ -23,6 +23,7 @@ def generate_launch_description() -> LaunchDescription:
     control_mode = LaunchConfiguration('control_mode')
     open_loop = LaunchConfiguration('open_loop')
     progressive_join = LaunchConfiguration('progressive_join')
+    auto_start = LaunchConfiguration('auto_start')
     use_rviz = LaunchConfiguration('rviz')
 
     common_params = [{
@@ -33,6 +34,7 @@ def generate_launch_description() -> LaunchDescription:
         'control_mode': control_mode,
         'open_loop': ParameterValue(open_loop, value_type=str),
         'progressive_join': progressive_join,
+        'auto_start': ParameterValue(auto_start, value_type=str),
     }]
 
     return LaunchDescription([
@@ -42,6 +44,7 @@ def generate_launch_description() -> LaunchDescription:
         DeclareLaunchArgument('control_mode', default_value='', description='velocity | position | full_state'),
         DeclareLaunchArgument('open_loop', default_value='', description='true | false (vacio = usar YAML)'),
         DeclareLaunchArgument('progressive_join', default_value='false', description='true | false (incorporacion 1->2->3)'),
+        DeclareLaunchArgument('auto_start', default_value='', description='true | false (vacio = usar YAML)'),
         DeclareLaunchArgument('rviz', default_value='false', description='Abrir RViz2 automaticamente'),
         Node(
             package='tp2_uav_nav',
@@ -60,7 +63,9 @@ def generate_launch_description() -> LaunchDescription:
                 'control_mode': control_mode,
                 'open_loop': open_loop,
                 'progressive_join': progressive_join,
+                'auto_start': auto_start,
                 'viz': 'true',
+                'mocap_bridge': 'false',
             }.items(),
         ),
         Node(

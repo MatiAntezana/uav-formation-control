@@ -107,11 +107,17 @@ def test_planner_progressive_join_1_to_2_to_3():
     plan = MissionPlanner(cfg).plan(wall)
     assert plan.crosses_wall
 
-    # Debe haber 3 despegues (1 por ronda) y 3 permanencias en OBJETIVO (1, 2 y 3 CFs)
+    # Debe haber 3 despegues (1 por ronda) y 3 permanencias en OBJETIVO balanceadas:
+    # Ronda 1: [cf1] (y aterriza), Ronda 2: [cf2, cf3], Ronda 3: [cf1, cf2, cf3] -> 2 rondas por dron
     takeoffs = [st for st in plan.steps if st.stage == MissionStage.TAKEOFF]
     dwells = [st for st in plan.steps if st.stage == MissionStage.DWELL_TARGET]
-    assert [len(st.get_active_drones()) for st in takeoffs] == [1, 2, 3]
-    assert [len(st.get_active_drones()) for st in dwells] == [1, 2, 3]
+    assert [st.get_active_drones() for st in takeoffs] == [['cf1'], ['cf2', 'cf3'], ['cf1', 'cf2', 'cf3']]
+    assert [st.get_active_drones() for st in dwells] == [['cf1'], ['cf2', 'cf3'], ['cf1', 'cf2', 'cf3']]
+    # Cada dron participa exactamente en 2 rondas de misión
+    for nm in ('cf1', 'cf2', 'cf3'):
+        assert sum(1 for st in dwells if nm in st.get_active_drones()) == 2
+    lands = [st for st in plan.steps if st.stage == MissionStage.LAND]
+    assert [st.get_active_drones() for st in lands] == [['cf1'], ['cf1', 'cf2', 'cf3']]
     assert plan.steps[-1].stage == MissionStage.LAND
 
     for st in plan.steps:
