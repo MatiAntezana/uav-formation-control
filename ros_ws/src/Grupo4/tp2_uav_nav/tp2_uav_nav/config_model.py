@@ -59,6 +59,7 @@ class MissionConfig:
     landing_z_threshold: float = 0.05     # Altura a partir de la cual se considera aterrizado [m]
     auto_start: bool = True               # Iniciar misión automáticamente al recibir poses + T_v
     progressive_join: bool = False        # Modo progresivo: 1 CF -> suma 2do -> suma 3ro en ciclos sucesivos
+    target_duration: float = 0.0          # Tiempo objetivo total de misión [s] (0.0 = mínimo factible)
 
     @property
     def active_drones(self) -> List[str]:
@@ -77,7 +78,8 @@ class FormationConfig:
     max_distance: float = 0.30            # Distancia máxima exigida en formación [m]
     nominal_distance: float = 0.275       # Distancia objetivo (centro de la banda [0.25, 0.30])
     heading_rad: float = 0.0              # Orientación horizontal base de la formación [rad]
-    queue_lateral_spacing: float = 0.38   # Separación lateral en cola pre/post ventana (> max_distance)
+    single_file_spacing: float = 0.40     # Separación en fila india al cruzar la ventana (> max_distance) [m]
+    queue_lateral_spacing: float = 0.38   # Separación lateral en cola (fallback para paredes de techo/inclinadas)
     window_standoff_extra: float = 0.12   # Margen adicional de staging respecto a la pared [m]
     transit_min_clearance: float = 0.24   # Distancia mínima entre trayectorias de transición [m]
 
@@ -90,6 +92,8 @@ class ControlConfig:
     control_mode: str = 'velocity'        # 'velocity', 'position', 'full_state', 'go_to'
     open_loop: bool = False               # True: referencias por tiempo sin feedback externo ni consenso
     open_loop_settle_time: float = 0.30   # Tiempo breve de asentamiento en transiciones clave [s]
+    use_high_level_takeoff_land: bool = False  # True: usa servicios takeoff/land de Crazyswarm2
+    high_level_land_height: float = 0.02  # Altura objetivo del servicio land en hardware real [m]
     max_velocity: float = 0.45            # Velocidad máxima en crucero [m/s]
     formation_max_velocity: float = 0.35  # Velocidad máxima en formación [m/s]
     window_max_velocity: float = 0.35     # Velocidad máxima cruzando la ventana [m/s]
@@ -117,6 +121,7 @@ class SafetyConfig:
     check_min_altitude_in_cruise: bool = True
     min_altitude_margin: float = 0.05     # Margen de tolerancia por debajo de 0.50 m antes de E-stop
     wall_collision_margin: float = 0.0    # Margen extra sobre Delta_P/2 + cf_collision_radius
+    ground_z_tolerance: float = 0.0       # Tolerancia bajo z_min en piso por ruido de Mocap [m]
 
 
 @dataclass
@@ -128,12 +133,15 @@ class TopicsConfig:
     wall_transform_topic: str = '/wall/transform'
     cmd_velocity_topic_template: str = '/{name}/cmd_velocity'
     cmd_position_topic_template: str = '/{name}/cmd_position'
+    cmd_full_state_topic_template: str = '/{name}/cmd_full_state'
     cmd_takeoff_topic_template: str = '/{name}/cmd_takeoff'
     cmd_land_topic_template: str = '/{name}/cmd_land'
     emergency_stop_topic: str = '/tp2/emergency_stop'
     emergency_reason_topic: str = '/tp2/emergency_reason'
     mission_status_topic: str = '/tp2/mission_status'
     reference_topic: str = '/tp2/references'
+    lab_estop_empty_topic: str = ''       # Opcional: tópico std_msgs/Empty (ej. /parada_emergencia)
+    lab_reference_topic_template: str = ''  # Opcional: PointStamped por dron (ej. /tp/{name}/referencia)
     backend: str = 'sim'                  # 'sim', 'crazyswarm2', 'cflib'
 
 

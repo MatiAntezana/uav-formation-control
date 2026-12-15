@@ -21,7 +21,10 @@ class DroneCommand:
     velocity: np.ndarray
     acceleration: np.ndarray
     yaw: float = 0.0
-    action: str = 'setpoint'  # 'setpoint', 'takeoff', 'land', 'emergency_land'
+    action: str = 'setpoint'  # 'setpoint', 'takeoff', 'takeoff_wait', 'land', 'land_wait', 'emergency_land'
+    step_duration: float = 0.0
+    target_z: float = 0.0
+    active: bool = True
 
 
 @dataclass
@@ -81,15 +84,22 @@ class FormationFollower:
             refs: Dict[str, np.ndarray] = {}
             for name in names:
                 p = positions.get(name, self.plan.origins[name]).copy()
+                ground_z = float(self.plan.origins[name][2])
                 p_land = p.copy()
-                p_land[2] = self.cfg.environment.z_min
-                vz = -abs(self.cfg.control.landing_speed) if p[2] > self.cfg.mission.landing_z_threshold else 0.0
+                p_land[2] = ground_z
+                vz = (
+                    -abs(self.cfg.control.landing_speed)
+                    if p[2] > ground_z + self.cfg.mission.landing_z_threshold
+                    else 0.0
+                )
                 cmds[name] = DroneCommand(
                     name=name,
                     position=p_land,
                     velocity=np.array([0.0, 0.0, vz], dtype=float),
                     acceleration=np.zeros(3, dtype=float),
                     action='emergency_land',
+                    target_z=ground_z,
+                    active=True,
                 )
                 refs[name] = p_land
             return FollowerOutput(
@@ -114,6 +124,8 @@ class FormationFollower:
                     velocity=np.zeros(3, dtype=float),
                     acceleration=np.zeros(3, dtype=float),
                     action='land',
+                    target_z=float(self.plan.origins[name][2]),
+                    active=False,
                 )
                 for name in names
             }
@@ -184,6 +196,8 @@ class FormationFollower:
                     acceleration=np.zeros(3, dtype=float),
                     yaw=0.0,
                     action='land',
+                    target_z=float(ref_pos[name][2]),
+                    active=False,
                 )
                 continue
 
@@ -218,11 +232,17 @@ class FormationFollower:
             )
             p_set = clamp_to_environment(p_set, self.cfg.environment, margin=0.02, z_min_override=z_lo)
 
+            is_climbing = cur.is_takeoff and (
+                float(cur.end_positions[name][2]) - float(cur.start_positions[name][2]) > 0.05
+            )
+            is_descending = cur.is_landing and (
+                float(cur.start_positions[name][2]) - float(cur.end_positions[name][2]) > 0.05
+            )
             action = 'setpoint'
-            if cur.is_takeoff and not self._step_started:
-                action = 'takeoff'
-            elif cur.is_landing and not self._step_started:
-                action = 'land'
+            if is_climbing:
+                action = 'takeoff' if not self._step_started else 'takeoff_wait'
+            elif is_descending:
+                action = 'land' if not self._step_started else 'land_wait'
 
             commands[name] = DroneCommand(
                 name=name,
@@ -231,6 +251,9 @@ class FormationFollower:
                 acceleration=ref_acc[name] * (sync_scale * sync_scale),
                 yaw=0.0,
                 action=action,
+                step_duration=float(cur.duration),
+                target_z=float(cur.end_positions[name][2]),
+                active=True,
             )
 
         self._step_started = True
@@ -240,7 +263,8 @@ class FormationFollower:
         if self.s >= 1.0:
             if cur.is_landing:
                 all_arrived = all(
-                    positions.get(n, cur.end_positions[n])[2] <= self.cfg.mission.landing_z_threshold
+                    positions.get(n, cur.end_positions[n])[2]
+                    <= float(cur.end_positions[n][2]) + self.cfg.mission.landing_z_threshold
                     for n in active_names
                 )
             elif cur.is_takeoff:
@@ -351,6 +375,8 @@ class FormationFollower:
                     acceleration=np.zeros(3, dtype=float),
                     yaw=0.0,
                     action='land',
+                    target_z=float(ref_pos[name][2]),
+                    active=False,
                 )
                 continue
 
@@ -368,11 +394,17 @@ class FormationFollower:
                 v_ref = v_ref * (v_limit / spd)
             a_ref = ref_acc[name].copy() if moving else np.zeros(3, dtype=float)
 
+            is_climbing = cur.is_takeoff and (
+                float(cur.end_positions[name][2]) - float(cur.start_positions[name][2]) > 0.05
+            )
+            is_descending = cur.is_landing and (
+                float(cur.start_positions[name][2]) - float(cur.end_positions[name][2]) > 0.05
+            )
             action = 'setpoint'
-            if cur.is_takeoff and not self._step_started:
-                action = 'takeoff'
-            elif cur.is_landing and not self._step_started:
-                action = 'land'
+            if is_climbing:
+                action = 'takeoff' if not self._step_started else 'takeoff_wait'
+            elif is_descending:
+                action = 'land' if not self._step_started else 'land_wait'
 
             commands[name] = DroneCommand(
                 name=name,
@@ -381,6 +413,9 @@ class FormationFollower:
                 acceleration=a_ref,
                 yaw=0.0,
                 action=action,
+                step_duration=float(cur.duration),
+                target_z=float(cur.end_positions[name][2]),
+                active=True,
             )
 
         self._step_started = True

@@ -177,16 +177,22 @@ class SafetyMonitor:
 
         active_positions = {n: positions[n] for n in drones if n in positions}
 
-        # 2. Límites del ENTORNO
+        # 2. Límites del ENTORNO (con tolerancia opcional bajo z_min por ruido de Mocap en piso)
+        z_floor = env_cfg.z_min - max(0.0, float(safety_cfg.ground_z_tolerance))
         for name, pos in active_positions.items():
-            if not is_within_environment(pos, env_cfg, margin=0.0):
+            in_bounds = (
+                env_cfg.x_min <= pos[0] <= env_cfg.x_max
+                and env_cfg.y_min <= pos[1] <= env_cfg.y_max
+                and z_floor <= pos[2] <= env_cfg.z_max
+            )
+            if not in_bounds:
                 return self._latch(
                     EmergencyCode.OUT_OF_BOUNDS,
                     (
                         f'{name} salio del ENTORNO en p=({pos[0]:.3f}, {pos[1]:.3f}, {pos[2]:.3f}) m; '
                         f'limites X=[{env_cfg.x_min},{env_cfg.x_max}], '
                         f'Y=[{env_cfg.y_min},{env_cfg.y_max}], '
-                        f'Z=[{env_cfg.z_min},{env_cfg.z_max}].'
+                        f'Z=[{z_floor:.2f},{env_cfg.z_max}].'
                     ),
                     now,
                     (name,),

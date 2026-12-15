@@ -39,6 +39,7 @@ class VizNode(Node):
         self.drone_names = self.cfg.mission.active_drones
 
         self._wall: Optional[WallWindowGeometry] = None
+        self._target_centroid: Optional[np.ndarray] = None
         self._poses: Dict[str, np.ndarray] = {}
         self._trails: Dict[str, Deque[np.ndarray]] = {
             name: deque(maxlen=400) for name in self.drone_names
@@ -56,11 +57,18 @@ class VizNode(Node):
             depth=1,
             reliability=ReliabilityPolicy.BEST_EFFORT,
         )
+        wall_qos = QoSProfile(
+            depth=10,
+            reliability=ReliabilityPolicy.BEST_EFFORT,
+        )
         self._viz_tick = 0
 
         self._pub = self.create_publisher(MarkerArray, '/tp2/markers', 10)
         self.create_subscription(
-            PoseStamped, self.cfg.topics.wall_transform_topic, self._on_wall, 10
+            PoseStamped, self.cfg.topics.wall_transform_topic, self._on_wall, wall_qos
+        )
+        self.create_subscription(
+            String, '/tp2/plan_json', self._on_plan_json, latched_qos
         )
         self.create_subscription(
             String, self.cfg.topics.mission_status_topic, self._on_status, 10
@@ -99,6 +107,15 @@ class VizNode(Node):
         trail = self._trails[name]
         if not trail or float(np.linalg.norm(trail[-1] - p)) > 0.02:
             trail.append(p)
+
+    def _on_plan_json(self, msg: String) -> None:
+        try:
+            data = json.loads(msg.data)
+            tc = data.get('target_centroid')
+            if tc is not None and len(tc) == 3:
+                self._target_centroid = np.array(tc, dtype=float)
+        except Exception:
+            pass
 
     def _on_status(self, msg: String) -> None:
         try:
@@ -293,6 +310,37 @@ class VizNode(Node):
                 line.color = _color(0.2, 0.8, 0.95, 0.7)
             line.points = [_pt(self._poses[a]), _pt(self._poses[b])]
             arr.markers.append(line)
+
+        # Marcador de OBJETIVO actual (se actualiza en vivo con 2D Goal Pose / Publish Point)
+        if self._target_centroid is not None:
+            tc = self._target_centroid
+            tgt = Marker()
+            tgt.header.frame_id = self.cfg.topics.frame_id
+            tgt.header.stamp = stamp
+            tgt.ns = 'target'
+            tgt.id = 0
+            tgt.type = Marker.SPHERE
+            tgt.action = Marker.ADD
+            tgt.pose.position = _pt(tc)
+            tgt.pose.orientation.w = 1.0
+            tgt.scale.x = 0.16
+            tgt.scale.y = 0.16
+            tgt.scale.z = 0.16
+            tgt.color = _color(1.0, 0.85, 0.1, 0.85)
+            arr.markers.append(tgt)
+
+            tlbl = Marker()
+            tlbl.header.frame_id = self.cfg.topics.frame_id
+            tlbl.header.stamp = stamp
+            tlbl.ns = 'target'
+            tlbl.id = 1
+            tlbl.type = Marker.TEXT_VIEW_FACING
+            tlbl.action = Marker.ADD
+            tlbl.pose.position = _pt(tc + np.array([0.0, 0.0, 0.16]))
+            tlbl.scale.z = 0.09
+            tlbl.color = _color(1.0, 0.9, 0.2, 0.95)
+            tlbl.text = f'OBJETIVO ({tc[0]:.2f}, {tc[1]:.2f}, {tc[2]:.2f})'
+            arr.markers.append(tlbl)
 
         # HUD de estado
         hud = Marker()

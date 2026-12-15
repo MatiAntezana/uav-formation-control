@@ -3,9 +3,8 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from typing import Dict, Iterable, Sequence
+from typing import Callable, Dict, Iterable, Sequence, Set
 
-import numpy as np
 from geometry_msgs.msg import PoseStamped, TwistStamped
 from rclpy.node import Node
 from rclpy.qos import QoSProfile, ReliabilityPolicy
@@ -46,6 +45,9 @@ class CrazyflieBackend(ABC):
     @abstractmethod
     def emergency_land_all(self, drone_names: Iterable[str], duration: float = 1.5) -> None:
         """Ordena aterrizaje inmediato de todas las aeronaves."""
+
+    def reset(self) -> None:
+        """Reinicia el estado interno de enclavamiento del backend (tras reset_safety)."""
 
 
 class SimTopicBackend(CrazyflieBackend):
@@ -147,7 +149,7 @@ class Crazyswarm2Backend(CrazyflieBackend):
     def __init__(self, node: Node, cfg: TP2Config, drone_names: Sequence[str]) -> None:
         self._node = node
         self._cfg = cfg
-        self._fallback = SimTopicBackend(node, cfg, drone_names)
+        self._fallback: SimTopicBackend | None = None
         self._has_cs2 = False
         self._pos_pubs: Dict[str, object] = {}
         self._vel_pubs: Dict[str, object] = {}
@@ -170,11 +172,17 @@ class Crazyswarm2Backend(CrazyflieBackend):
             self._has_cs2 = True
             self._notify_stop_clients: Dict[str, object] = {}
             self._streaming_low_level: Dict[str, bool] = {nm: False for nm in drone_names}
+            self._takeoff_sent: Dict[str, bool] = {nm: False for nm in drone_names}
+            self._land_sent: Dict[str, bool] = {nm: False for nm in drone_names}
+            self._estop_sent: Set[str] = set()
 
             for name in drone_names:
-                self._pos_pubs[name] = node.create_publisher(Position, f'/{name}/cmd_position', 10)
-                self._vel_pubs[name] = node.create_publisher(VelocityWorld, f'/{name}/cmd_velocity_world', 10)
-                self._full_pubs[name] = node.create_publisher(FullState, f'/{name}/cmd_full_state', 10)
+                pos_topic = cfg.topics.cmd_position_topic_template.format(name=name)
+                vel_topic = cfg.topics.cmd_velocity_topic_template.format(name=name)
+                full_topic = cfg.topics.cmd_full_state_topic_template.format(name=name)
+                self._pos_pubs[name] = node.create_publisher(Position, pos_topic, 10)
+                self._vel_pubs[name] = node.create_publisher(VelocityWorld, vel_topic, 10)
+                self._full_pubs[name] = node.create_publisher(FullState, full_topic, 10)
                 self._takeoff_clients[name] = node.create_client(Takeoff, f'/{name}/takeoff')
                 self._land_clients[name] = node.create_client(Land, f'/{name}/land')
                 self._goto_clients[name] = node.create_client(GoTo, f'/{name}/go_to')
@@ -183,32 +191,135 @@ class Crazyswarm2Backend(CrazyflieBackend):
                 )
             node.get_logger().info('Backend Crazyswarm2 inicializado con crazyflie_interfaces.')
         except ImportError:
+            self._fallback = SimTopicBackend(node, cfg, drone_names)
             self._notify_stop_clients = {}
             self._streaming_low_level = {}
+            self._takeoff_sent = {}
+            self._land_sent = {}
+            self._estop_sent = set()
             node.get_logger().warning(
                 'crazyflie_interfaces no disponible en este entorno; '
                 'Crazyswarm2Backend usara los topicos ROS 2 estandar (SimTopicBackend).'
             )
 
-    def _release_low_level_if_needed(self, name: str) -> None:
-        """Devuelve control al high-level commander antes de takeoff/land/go_to."""
-        if not self._has_cs2 or not self._streaming_low_level.get(name, False):
+    def reset(self) -> None:
+        """Limpia latches de E-stop, despegue y aterrizaje para permitir una nueva mision."""
+        self._estop_sent.clear()
+        for nm in list(self._streaming_low_level.keys()):
+            self._streaming_low_level[nm] = False
+        for nm in list(self._takeoff_sent.keys()):
+            self._takeoff_sent[nm] = False
+        for nm in list(self._land_sent.keys()):
+            self._land_sent[nm] = False
+
+    def _call_after_stop_setpoints(
+        self,
+        name: str,
+        callback: Callable[[], None],
+        force: bool = False,
+    ) -> None:
+        """Devuelve el control al High-Level Commander antes de ejecutar un servicio HL.
+
+        Envía NotifySetpointsStop(remain_valid_millisecs=0) y encadena `callback` en la
+        respuesta del future con un temporizador de respaldo de 50 ms (ejecuta una sola vez)
+        para evitar condiciones de carrera con el firmware del Crazyflie.
+        """
+        if not self._has_cs2:
+            callback()
             return
-        client = self._notify_stop_clients.get(name)
-        if client is not None:
-            req = self._NotifySetpointsStop.Request()
-            req.group_mask = 0
-            req.remain_valid_millisecs = 100
-            client.call_async(req)
+        should_stop = force or self._streaming_low_level.get(name, False)
+        if not should_stop:
+            callback()
+            return
+
         self._streaming_low_level[name] = False
+        client = self._notify_stop_clients.get(name)
+        if client is None:
+            callback()
+            return
+
+        req = self._NotifySetpointsStop.Request()
+        req.group_mask = 0
+        req.remain_valid_millisecs = 0
+        future = client.call_async(req)
+
+        fired = [False]
+        timer_holder: Dict[str, object] = {'timer': None}
+
+        def _invoke_once(*_args) -> None:
+            if fired[0]:
+                return
+            fired[0] = True
+            t = timer_holder.get('timer')
+            if t is not None:
+                try:
+                    t.cancel()
+                    self._node.destroy_timer(t)
+                except Exception:
+                    pass
+                timer_holder['timer'] = None
+            callback()
+
+        if hasattr(future, 'add_done_callback'):
+            future.add_done_callback(_invoke_once)
+        try:
+            timer_holder['timer'] = self._node.create_timer(0.05, _invoke_once)
+        except Exception:
+            if not fired[0]:
+                _invoke_once()
 
     def send_command(self, cmd: DroneCommand) -> None:
         if not self._has_cs2:
             self._fallback.send_command(cmd)
             return
         if cmd.action == 'emergency_land':
-            self.land(cmd.name, self._cfg.environment.z_min, duration=1.5)
+            self.emergency_land_all([cmd.name], duration=1.5)
             return
+        if cmd.name in self._estop_sent:
+            return
+
+        # Dron inactivo (DONE o esperando en tierra en progressive_join):
+        # no enviar setpoints; si estaba en streaming, aterrizar limpiamente una sola vez.
+        if not cmd.active:
+            if self._streaming_low_level.get(cmd.name, False) and not self._land_sent.get(cmd.name, False):
+                self._land_sent[cmd.name] = True
+                self.land(
+                    cmd.name,
+                    self._cfg.control.high_level_land_height,
+                    duration=2.0,
+                    force_stop=True,
+                )
+            return
+
+        if self._cfg.control.use_high_level_takeoff_land:
+            if cmd.action == 'takeoff':
+                if not self._takeoff_sent.get(cmd.name, False):
+                    self._takeoff_sent[cmd.name] = True
+                    self._land_sent[cmd.name] = False
+                    target_h = float(cmd.target_z) if cmd.target_z > 0.0 else float(cmd.position[2])
+                    dur = max(float(cmd.step_duration), 1.5)
+                    self.takeoff(cmd.name, target_h, dur)
+                return
+            if cmd.action == 'takeoff_wait':
+                return
+            if cmd.action == 'land':
+                if not self._land_sent.get(cmd.name, False):
+                    self._land_sent[cmd.name] = True
+                    self._takeoff_sent[cmd.name] = False
+                    dur = max(float(cmd.step_duration), 2.0)
+                    self.land(
+                        cmd.name,
+                        self._cfg.control.high_level_land_height,
+                        dur,
+                        force_stop=True,
+                    )
+                return
+            if cmd.action == 'land_wait':
+                return
+
+        self._takeoff_sent[cmd.name] = False
+        self._land_sent[cmd.name] = False
+
         mode = self._cfg.control.control_mode.lower()
         if mode == 'full_state':
             msg = self._FullState()
@@ -216,6 +327,11 @@ class Crazyswarm2Backend(CrazyflieBackend):
                 msg.header.stamp = self._node.get_clock().now().to_msg()
                 msg.header.frame_id = self._cfg.topics.frame_id
             msg.pose.position.x, msg.pose.position.y, msg.pose.position.z = map(float, cmd.position)
+            qx, qy, qz, qw = yaw_to_quat_xyzw(cmd.yaw)
+            msg.pose.orientation.x = qx
+            msg.pose.orientation.y = qy
+            msg.pose.orientation.z = qz
+            msg.pose.orientation.w = qw
             msg.twist.linear.x, msg.twist.linear.y, msg.twist.linear.z = map(float, cmd.velocity)
             msg.acc.x, msg.acc.y, msg.acc.z = map(float, cmd.acceleration)
             self._full_pubs[cmd.name].publish(msg)
@@ -229,39 +345,63 @@ class Crazyswarm2Backend(CrazyflieBackend):
         if not self._has_cs2:
             self._fallback.takeoff(name, target_height, duration)
             return
-        self._release_low_level_if_needed(name)
-        req = self._Takeoff.Request()
-        req.group_mask = 0
-        req.height = float(target_height)
-        req.duration.sec = int(duration)
-        req.duration.nanosec = int((duration - int(duration)) * 1e9)
-        self._takeoff_clients[name].call_async(req)
 
-    def land(self, name: str, target_height: float, duration: float) -> None:
+        def _send() -> None:
+            client = self._takeoff_clients.get(name)
+            if client is None:
+                return
+            req = self._Takeoff.Request()
+            req.group_mask = 0
+            req.height = float(target_height)
+            req.duration.sec = int(duration)
+            req.duration.nanosec = int((duration - int(duration)) * 1e9)
+            client.call_async(req)
+
+        self._call_after_stop_setpoints(name, _send, force=False)
+
+    def land(
+        self,
+        name: str,
+        target_height: float,
+        duration: float,
+        force_stop: bool = False,
+    ) -> None:
         if not self._has_cs2:
             self._fallback.land(name, target_height, duration)
             return
-        self._release_low_level_if_needed(name)
-        req = self._Land.Request()
-        req.group_mask = 0
-        req.height = float(target_height)
-        req.duration.sec = int(duration)
-        req.duration.nanosec = int((duration - int(duration)) * 1e9)
-        self._land_clients[name].call_async(req)
+
+        def _send() -> None:
+            client = self._land_clients.get(name)
+            if client is None:
+                return
+            req = self._Land.Request()
+            req.group_mask = 0
+            req.height = float(target_height)
+            req.duration.sec = int(duration)
+            req.duration.nanosec = int((duration - int(duration)) * 1e9)
+            client.call_async(req)
+
+        self._call_after_stop_setpoints(name, _send, force=force_stop)
 
     def go_to(self, name: str, position: Sequence[float], yaw: float, duration: float) -> None:
         if not self._has_cs2:
             self._fallback.go_to(name, position, yaw, duration)
             return
-        self._release_low_level_if_needed(name)
-        req = self._GoTo.Request()
-        req.group_mask = 0
-        req.relative = False
-        req.goal.x, req.goal.y, req.goal.z = map(float, position)
-        req.yaw = float(yaw)
-        req.duration.sec = int(duration)
-        req.duration.nanosec = int((duration - int(duration)) * 1e9)
-        self._goto_clients[name].call_async(req)
+
+        def _send() -> None:
+            client = self._goto_clients.get(name)
+            if client is None:
+                return
+            req = self._GoTo.Request()
+            req.group_mask = 0
+            req.relative = False
+            req.goal.x, req.goal.y, req.goal.z = map(float, position)
+            req.yaw = float(yaw)
+            req.duration.sec = int(duration)
+            req.duration.nanosec = int((duration - int(duration)) * 1e9)
+            client.call_async(req)
+
+        self._call_after_stop_setpoints(name, _send, force=False)
 
     def cmd_position(self, name: str, position: Sequence[float], yaw: float = 0.0) -> None:
         if not self._has_cs2:
@@ -290,8 +430,20 @@ class Crazyswarm2Backend(CrazyflieBackend):
         self._streaming_low_level[name] = True
 
     def emergency_land_all(self, drone_names: Iterable[str], duration: float = 1.5) -> None:
+        if not self._has_cs2:
+            self._fallback.emergency_land_all(drone_names, duration=duration)
+            return
         for name in drone_names:
-            self.land(name, self._cfg.environment.z_min, duration=duration)
+            if name in self._estop_sent:
+                continue
+            self._estop_sent.add(name)
+            self._land_sent[name] = True
+            self.land(
+                name,
+                self._cfg.control.high_level_land_height,
+                duration=duration,
+                force_stop=True,
+            )
 
 
 def create_backend(node: Node, cfg: TP2Config, drone_names: Sequence[str]) -> CrazyflieBackend:

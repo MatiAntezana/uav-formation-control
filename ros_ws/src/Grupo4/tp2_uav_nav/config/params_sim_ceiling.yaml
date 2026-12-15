@@ -36,12 +36,14 @@ mission:
   landing_z_threshold: 0.05
   auto_start: true
   progressive_join: false
+  target_duration: 0.0
 
 formation:
   min_distance: 0.25
   max_distance: 0.30
   nominal_distance: 0.275
   heading_rad: 0.0
+  single_file_spacing: 0.40
   queue_lateral_spacing: 0.38
   window_standoff_extra: 0.10
   transit_min_clearance: 0.24

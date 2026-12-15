@@ -29,18 +29,24 @@ Visualization Manager:
       Name: Path_cf1
       Color: 40; 170; 255
       Topic:
+        Durability Policy: Transient Local
+        Reliability Policy: Reliable
         Value: /tp2/planned_path/cf1
     - Class: rviz_default_plugins/Path
       Enabled: true
       Name: Path_cf2
       Color: 255; 170; 40
       Topic:
+        Durability Policy: Transient Local
+        Reliability Policy: Reliable
         Value: /tp2/planned_path/cf2
     - Class: rviz_default_plugins/Path
       Enabled: true
       Name: Path_cf3
       Color: 190; 90; 255
       Topic:
+        Durability Policy: Transient Local
+        Reliability Policy: Reliable
         Value: /tp2/planned_path/cf3
     - Class: rviz_default_plugins/PoseArray
       Enabled: true
@@ -57,6 +63,13 @@ Visualization Manager:
     Frame Rate: 30
   Tools:
     - Class: rviz_default_plugins/MoveCamera
+    - Class: rviz_default_plugins/SetGoal
+      Topic:
+        Value: /goal_pose
+    - Class: rviz_default_plugins/PublishPoint
+      Single click: true
+      Topic:
+        Value: /clicked_point
   Views:
     Current:
       Class: rviz_default_plugins/Orbit

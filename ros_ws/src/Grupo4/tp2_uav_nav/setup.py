@@ -26,6 +26,7 @@ setup(
             'safety_node = tp2_uav_nav.safety_node:main',
             'sim_node = tp2_uav_nav.sim_node:main',
             'viz_node = tp2_uav_nav.viz_node:main',
+            'mocap_bridge_node = tp2_uav_nav.mocap_bridge_node:main',
         ],
     },
 )

@@ -11,7 +11,7 @@ import rclpy
 from geometry_msgs.msg import PoseStamped
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
-from std_msgs.msg import Bool, String
+from std_msgs.msg import Bool, Empty, String
 from std_srvs.srv import Trigger
 
 from .cf_interface import create_backend
@@ -48,15 +48,24 @@ class SafetyNode(Node):
             depth=1,
             reliability=ReliabilityPolicy.BEST_EFFORT,
         )
+        wall_qos = QoSProfile(
+            depth=10,
+            reliability=ReliabilityPolicy.BEST_EFFORT,
+        )
 
         self._estop_pub = self.create_publisher(Bool, self.cfg.topics.emergency_stop_topic, latched_qos)
         self._reason_pub = self.create_publisher(String, self.cfg.topics.emergency_reason_topic, latched_qos)
+        self._lab_estop_pub = (
+            self.create_publisher(Empty, self.cfg.topics.lab_estop_empty_topic, 10)
+            if self.cfg.topics.lab_estop_empty_topic
+            else None
+        )
         init_flag = Bool()
         init_flag.data = False
         self._estop_pub.publish(init_flag)
 
         self.create_subscription(
-            PoseStamped, self.cfg.topics.wall_transform_topic, self._on_wall_transform, 10
+            PoseStamped, self.cfg.topics.wall_transform_topic, self._on_wall_transform, wall_qos
         )
         self.create_subscription(
             String, self.cfg.topics.mission_status_topic, self._on_mission_status, 10
@@ -125,6 +134,7 @@ class SafetyNode(Node):
 
     def _on_reset_safety(self, _req: Trigger.Request, res: Trigger.Response) -> Trigger.Response:
         self.monitor.reset()
+        self.backend.reset()
         self._armed = False
         self._reported = False
         flag = Bool()
@@ -151,8 +161,11 @@ class SafetyNode(Node):
             reason_msg.data = f'[{event.code.value}] {event.reason}'
             self._reason_pub.publish(reason_msg)
 
-        # Defensa en profundidad: ordena aterrizaje inmediato de todas las aeronaves
-        self.backend.emergency_land_all(self.drone_names)
+            if self._lab_estop_pub is not None:
+                self._lab_estop_pub.publish(Empty())
+
+            # Defensa en profundidad: ordena aterrizaje inmediato una sola vez (evita saturar la radio)
+            self.backend.emergency_land_all(self.drone_names)
 
     def _on_timer(self) -> None:
         now = self._now_sec()
