@@ -20,34 +20,34 @@ class CrazyflieBackend(ABC):
 
     @abstractmethod
     def send_command(self, cmd: DroneCommand) -> None:
-        """Envía una consigna de control (setpoint / takeoff / land / emergency_land)."""
+        pass
 
     @abstractmethod
     def takeoff(self, name: str, target_height: float, duration: float) -> None:
-        """Comando de despegue de alto nivel."""
+        pass
 
     @abstractmethod
     def land(self, name: str, target_height: float, duration: float) -> None:
-        """Comando de aterrizaje controlado de alto nivel."""
+        pass
 
     @abstractmethod
     def go_to(self, name: str, position: Sequence[float], yaw: float, duration: float) -> None:
-        """Comando go_to de alto nivel."""
+        pass
 
     @abstractmethod
     def cmd_position(self, name: str, position: Sequence[float], yaw: float = 0.0) -> None:
-        """Setpoint de posición en marco global."""
+        pass
 
     @abstractmethod
     def cmd_velocity(self, name: str, velocity: Sequence[float], yaw_rate: float = 0.0) -> None:
-        """Setpoint de velocidad lineal en marco global."""
+        pass
 
     @abstractmethod
     def emergency_land_all(self, drone_names: Iterable[str], duration: float = 1.5) -> None:
-        """Ordena aterrizaje inmediato de todas las aeronaves."""
+        pass
 
     def reset(self) -> None:
-        """Reinicia el estado interno de enclavamiento del backend (tras reset_safety)."""
+        """Reinicia el estado interno del backend tras un reset de seguridad."""
 
 
 class SimTopicBackend(CrazyflieBackend):
@@ -196,7 +196,7 @@ class Crazyswarm2Backend(CrazyflieBackend):
             )
 
     def reset(self) -> None:
-        """Limpia latches de E-stop, despegue y aterrizaje para permitir una nueva mision."""
+        """Reinicia los flags de E-stop, despegue y aterrizaje."""
         self._estop_sent.clear()
         for nm in list(self._streaming_low_level.keys()):
             self._streaming_low_level[nm] = False
@@ -434,7 +434,7 @@ class Crazyswarm2Backend(CrazyflieBackend):
 
 
 def create_backend(node: Node, cfg: TP2Config, drone_names: Sequence[str]) -> CrazyflieBackend:
-    """Factory de backend según `topics.backend`."""
+    """Crea el backend según topics.backend."""
     backend = cfg.topics.backend.lower()
     if backend == 'crazyswarm2':
         return Crazyswarm2Backend(node, cfg, drone_names)

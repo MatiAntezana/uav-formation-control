@@ -21,7 +21,7 @@ from .planner_node import deserialize_plan, load_node_config
 
 
 class FollowerNode(Node):
-    """Nodo seguidor de trayectorias sincronizado para 1–3 Crazyflies."""
+    """Nodo seguidor de trayectorias para 1 a 3 Crazyflies."""
 
     def __init__(self) -> None:
         super().__init__('follower_node')

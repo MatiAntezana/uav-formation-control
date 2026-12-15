@@ -1,4 +1,4 @@
-"""Tests unitarios de la formulación unificada Path-Velocity C^2 (trajectories.py)."""
+"""Tests unitarios de trayectorias C^2 (trajectories.py)."""
 
 import numpy as np
 

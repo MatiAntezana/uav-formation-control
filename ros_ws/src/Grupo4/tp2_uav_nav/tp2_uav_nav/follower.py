@@ -14,7 +14,7 @@ from .planner import MissionPlan, MissionStage, MissionStep
 
 @dataclass
 class DroneCommand:
-    """Consigna de control agnóstica al backend Crazyflie."""
+    """Comando de control para un dron."""
 
     name: str
     position: np.ndarray
@@ -335,7 +335,7 @@ class FormationFollower:
         active_set: set,
         altitude_names: List[str],
     ) -> FollowerOutput:
-        """Ejecuta un paso en lazo abierto: avanza s por tiempo y envia referencias directas."""
+        """Ejecuta un paso en lazo abierto avanzando s por tiempo y enviando referencias directas."""
         names = self.plan.drone_names
         ctrl = self.cfg.control
 

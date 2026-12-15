@@ -16,7 +16,7 @@ setup(
     install_requires=['setuptools', 'numpy', 'PyYAML'],
     zip_safe=True,
     maintainer='Grupo 4',
-    maintainer_email='grupo4@example.com',
+    maintainer_email='matycaba2016@gmail.com',
     description='Navegacion autonoma, vuelo en formacion y seguridad para UAVs Crazyflie.',
     license='Apache-2.0',
     entry_points={

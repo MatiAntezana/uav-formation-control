@@ -11,8 +11,6 @@ import yaml
 
 @dataclass
 class EnvironmentConfig:
-    """Límites físicos del espacio de vuelo (ENTORNO)."""
-
     x_min: float = -2.0
     x_max: float = 2.0
     y_min: float = -2.0
@@ -24,8 +22,6 @@ class EnvironmentConfig:
 
 @dataclass
 class WallWindowConfig:
-    """Parámetros geométricos de la pared y la ventana cilíndrica."""
-
     wall_thickness: float = 0.10
     wall_clearance: float = 0.25
     window_radius: float = 0.35
@@ -38,8 +34,6 @@ class WallWindowConfig:
 
 @dataclass
 class MissionConfig:
-    """Parámetros de la misión de ida y vuelta."""
-
     level: int = 1
     drone_names: List[str] = field(default_factory=lambda: ['cf1', 'cf2', 'cf3'])
     min_flight_altitude: float = 0.50
@@ -70,8 +64,6 @@ class MissionConfig:
 
 @dataclass
 class FormationConfig:
-    """Parámetros del vuelo en formación y cruce por ventana."""
-
     min_distance: float = 0.25
     max_distance: float = 0.30
     nominal_distance: float = 0.275
@@ -84,8 +76,6 @@ class FormationConfig:
 
 @dataclass
 class ControlConfig:
-    """Parámetros del seguidor y los perfiles de velocidad."""
-
     rate_hz: float = 50.0
     control_mode: str = 'velocity'
     open_loop: bool = False
@@ -107,8 +97,6 @@ class ControlConfig:
 
 @dataclass
 class SafetyConfig:
-    """Parámetros del monitor de seguridad y parada de emergencia."""
-
     rate_hz: float = 50.0
     pose_timeout_sec: float = 0.20
     tv_timeout_sec: float = 0.0
@@ -124,8 +112,6 @@ class SafetyConfig:
 
 @dataclass
 class TopicsConfig:
-    """Nombres de tópicos y backend activo."""
-
     frame_id: str = 'world'
     pose_topic_template: str = '/{name}/pose'
     wall_transform_topic: str = '/wall/transform'
@@ -145,8 +131,6 @@ class TopicsConfig:
 
 @dataclass
 class SimConfig:
-    """Parámetros del simulador 3D."""
-
     rate_hz: float = 100.0
     pose_publish_hz: float = 50.0
     wall_publish_hz: float = 10.0
@@ -158,7 +142,7 @@ class SimConfig:
 
 @dataclass
 class TP2Config:
-    """Configuración unificada completa del sistema TP2."""
+    """Configuración general del sistema TP2."""
 
     environment: EnvironmentConfig = field(default_factory=EnvironmentConfig)
     wall_window: WallWindowConfig = field(default_factory=WallWindowConfig)

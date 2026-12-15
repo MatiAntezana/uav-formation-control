@@ -185,12 +185,10 @@ class ArcLengthPath:
 
     @property
     def max_curvature(self) -> float:
-        """Curvatura máxima kappa_max = 1 / R_min a lo largo del camino [1/m]."""
         return self._max_curvature
 
     @property
     def min_turn_radius(self) -> float:
-        """Radio de giro mínimo a lo largo del camino [m] (inf si es recto)."""
         return float('inf') if self._max_curvature <= 1e-9 else (1.0 / self._max_curvature)
 
     def evaluate(self, u: float) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:

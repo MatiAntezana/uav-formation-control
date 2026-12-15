@@ -12,7 +12,6 @@ from .config_model import TP2Config
 from .geometry import (
     WallWindowGeometry,
     check_downwash_violation,
-    is_within_environment,
     pairwise_distances,
 )
 
@@ -31,7 +30,7 @@ class EmergencyCode(str, Enum):
 
 @dataclass
 class EmergencyEvent:
-    """Descripción estructurada de una parada de emergencia."""
+    """Datos de una parada de emergencia."""
 
     triggered: bool = False
     code: EmergencyCode = EmergencyCode.NONE
@@ -44,18 +43,14 @@ class EmergencyEvent:
             return ''
         drones_str = ', '.join(self.drones) if self.drones else 'TODOS'
         return (
-            '\n'
-            '============================================================\n'
-            f'  [PARADA DE EMERGENCIA ACTIVADA] ({self.code.value})\n'
-            f'  Motivo: {self.reason}\n'
-            f'  Aeronave(s): {drones_str} | t = {self.timestamp:.3f} s\n'
-            '  Accion: Aterrizaje inmediato de TODAS las aeronaves.\n'
-            '============================================================'
+            f'[PARADA DE EMERGENCIA - {self.code.value}] '
+            f'Motivo: {self.reason} | Aeronave(s): {drones_str} | t={self.timestamp:.3f}s '
+            '-> Aterrizaje inmediato de todas las aeronaves.'
         )
 
 
 class SafetyMonitor:
-    """Supervisor determinístico y stateful de seguridad en vuelo."""
+    """Monitor de reglas de seguridad en vuelo."""
 
     def __init__(self, cfg: TP2Config) -> None:
         self.cfg = cfg
@@ -73,7 +68,7 @@ class SafetyMonitor:
         return self._event
 
     def arm(self, now: float, drone_names: List[str]) -> None:
-        """Arma los watchdogs al iniciar la misión o al recibir las primeras poses."""
+        """Activa el control de timeouts al recibir las primeras poses."""
         self._armed = True
         for name in drone_names:
             self._last_pose_time.setdefault(name, now)
@@ -128,7 +123,7 @@ class SafetyMonitor:
         altitude_drones: Optional[List[str]] = None,
     ) -> EmergencyEvent:
         """Evalúa las condiciones de seguridad en orden de prioridad.
-        Una vez disparada la emergencia, queda enclavada hasta llamar a reset()."""
+        Una vez disparada la emergencia, permanece activa hasta llamar a reset()."""
         if self._event.triggered:
             return self._event
 

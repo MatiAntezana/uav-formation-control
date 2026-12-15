@@ -31,7 +31,7 @@ class SimDroneState:
 
 
 class MultiCrazyflieSim:
-    """Núcleo puro del simulador multi-UAV (reutilizable en tests headless y en ROS 2)."""
+    """Simulador cinemático multi-UAV sin dependencia de ROS 2."""
 
     def __init__(self, cfg: TP2Config, wall: WallWindowGeometry) -> None:
         self.cfg = cfg
@@ -166,7 +166,7 @@ class MultiCrazyflieSim:
 
 
 class SimNode(Node):
-    """Nodo ROS 2 envoltorio de MultiCrazyflieSim."""
+    """Nodo ROS 2 del simulador multi-UAV."""
 
     def __init__(self) -> None:
         super().__init__('sim_node')

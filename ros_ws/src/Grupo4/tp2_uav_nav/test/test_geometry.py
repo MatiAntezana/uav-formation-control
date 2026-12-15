@@ -1,7 +1,6 @@
 """Tests unitarios de geometría SE(3), pared, ventana, entorno, formación y downwash."""
 
 import numpy as np
-import pytest
 
 from tp2_uav_nav.config_model import EnvironmentConfig, FormationConfig, WallWindowConfig
 from tp2_uav_nav.geometry import (

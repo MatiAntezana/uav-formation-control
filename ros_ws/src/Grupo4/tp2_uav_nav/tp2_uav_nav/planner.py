@@ -1,4 +1,4 @@
-"""Planificador de misión y generador de trayectorias 3D unificado (Path-Velocity C^2)."""
+"""Planificador de misión y generación de trayectorias 3D (Path-Velocity C^2)."""
 
 from __future__ import annotations
 
@@ -54,7 +54,7 @@ class MissionStage(str, Enum):
 
 @dataclass
 class MissionStep:
-    """Paso de misión con formulación unificada Path-Velocity C^2."""
+    """Etapa individual del plan de misión."""
 
     stage: MissionStage
     description: str
@@ -136,7 +136,7 @@ class MissionPlan:
         return float(sum(st.duration + st.dwell_time for st in self.steps))
 
     def max_dynamics(self, samples_per_step: int = 41) -> Tuple[float, float]:
-        """Devuelve (velocidad_max [m/s], aceleracion_max [m/s^2]) sobre todo el plan."""
+        """Devuelve (velocidad_max [m/s], aceleración_max [m/s^2]) sobre todo el plan."""
         max_v = 0.0
         max_a = 0.0
         for st in self.steps:
@@ -158,7 +158,6 @@ class MissionPlan:
         min_total = self.total_duration
         if target_duration <= min_total + 1e-6:
             return
-        dwell_total = float(sum(st.dwell_time for st in self.steps))
         move_total = float(sum(st.duration for st in self.steps if st.dwell_time <= 0.0 or st.duration > 0.1))
         if move_total <= 1e-6:
             return

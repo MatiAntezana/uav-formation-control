@@ -1,4 +1,4 @@
-# Arquitectura del Sistema — TP2
+# Arquitectura del Sistema - TP2
 
 ## 1. Diagrama de nodos, tópicos y servicios
 
@@ -72,6 +72,6 @@ stateDiagram-v2
 ## 3. Criterios de diseño clave
 
 - **Geometría en $SE(3)$**: la pared y la ventana se evalúan mediante la normal configurada (`x`, `y` o `z`) de $R_v$ y el centro $t_v$, soportando paredes verticales, rotadas, inclinadas y horizontales (techo).
-- **Trayectorias Path–Velocity $C^2$**: `trajectories.py` separa la geometría (polilíneas suavizadas con arcos circulares por longitud de arco) del perfil temporal cúbico, garantizando $\|v\| \le v_{\max}$ y $\|a\| \le a_{\max}$ incluyendo la aceleración centrípeta.
-- **Seguridad independiente**: `safety_node` corre en un proceso separado del seguidor y mantiene el estado de emergencia enclavado hasta llamar a `/tp2/reset_safety`.
+- **Trayectorias Path-Velocity $C^2$**: `trajectories.py` separa la geometría (polilíneas suavizadas con arcos circulares por longitud de arco) del perfil temporal cúbico, garantizando $\|v\| \le v_{\max}$ y $\|a\| \le a_{\max}$ incluyendo la aceleración centrípeta.
+- **Seguridad independiente**: `safety_node` corre en un proceso separado del seguidor y mantiene activa la parada de emergencia hasta llamar a `/tp2/reset_safety`.
 - **Abstracción de hardware**: `cf_interface.py` permite cambiar entre simulación (`SimTopicBackend`) y hardware real (`Crazyswarm2Backend` con `crazyflie_interfaces`) únicamente desde la configuración YAML.

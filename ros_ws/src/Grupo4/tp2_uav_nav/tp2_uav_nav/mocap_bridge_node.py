@@ -1,4 +1,4 @@
-"""Puente liviano de /poses (NamedPoseArray del Mocap) a PoseStamped por cuerpo rígido."""
+"""Puente de /poses (NamedPoseArray del Mocap) a PoseStamped por cuerpo rígido."""
 
 from __future__ import annotations
 

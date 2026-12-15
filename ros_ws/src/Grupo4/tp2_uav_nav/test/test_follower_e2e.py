@@ -233,7 +233,7 @@ def test_e2e_tilted_45deg_wall_level_3():
 
 @pytest.mark.parametrize('progressive', [False, True])
 def test_e2e_open_loop_1ms_level_3(progressive: bool):
-    """Simulacion en lazo abierto (referencias por tiempo a ~1 m/s) con 3 CFs."""
+    """Simulación en lazo abierto (referencias por tiempo a ~1 m/s) con 3 CFs."""
     cfg = TP2Config()
     cfg.mission.level = 3
     cfg.mission.progressive_join = progressive

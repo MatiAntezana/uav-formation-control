@@ -34,7 +34,7 @@ sim-lvl2 = "bash -c 'python \"$CONDA_PREFIX/bin/ros2\" launch tp2_uav_nav sim.la
 sim-lvl3 = "bash -c 'python \"$CONDA_PREFIX/bin/ros2\" launch tp2_uav_nav sim.launch.py level:=3'"
 sim-progressive = "bash -c 'python \"$CONDA_PREFIX/bin/ros2\" launch tp2_uav_nav sim.launch.py level:=3 progressive_join:=true'"
 sim-ceiling = "bash -c 'python \"$CONDA_PREFIX/bin/ros2\" launch tp2_uav_nav sim.launch.py level:=3 config_file:=ros_ws/install/tp2_uav_nav/share/tp2_uav_nav/config/params_sim_ceiling.yaml'"
-mission = "bash -c 'python \"$CONDA_PREFIX/bin/ros2\" launch tp2_uav_nav mission.launch.py'"
+mission = "bash -c 'python \"$CONDA_PREFIX/bin/ros2\" launch tp2_uav_nav mission.launch.py \"$@\"' --"
 rviz = "rviz2 -d ros_ws/install/tp2_uav_nav/share/tp2_uav_nav/config/tp2_view.rviz"
 validate = "python scripts/validate_mission.py"
 test = "env ROS_DOMAIN_ID=44 PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python -m pytest ros_ws/src/Grupo4/tp2_uav_nav/test -v"

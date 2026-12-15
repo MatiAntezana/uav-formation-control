@@ -289,7 +289,6 @@ def test_planner_node_replans_on_rviz_goal_pose_and_ignores_in_flight():
     """Publicar /goal_pose (2D Goal Pose de RViz2) replanifica en IDLE y se ignora en vuelo."""
     import json
     from geometry_msgs.msg import PoseStamped
-    from rclpy.parameter import Parameter
     from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
     from std_msgs.msg import String
     from tp2_uav_nav.planner_node import PlannerNode
@@ -351,6 +350,3 @@ def test_planner_node_replans_on_rviz_goal_pose_and_ignores_in_flight():
         helper.destroy_node()
         if rclpy.ok():
             rclpy.shutdown()
-
-
-

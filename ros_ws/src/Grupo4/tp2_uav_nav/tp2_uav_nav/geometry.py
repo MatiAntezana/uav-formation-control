@@ -122,7 +122,6 @@ class WallWindowGeometry:
 
     @property
     def transform_se3(self) -> np.ndarray:
-        """Matriz homogénea T_v en SE(3) (4x4)."""
         t = np.eye(4, dtype=float)
         t[:3, :3] = self.rotation
         t[:3, 3] = self.center
@@ -142,12 +141,10 @@ class WallWindowGeometry:
         return max(0.0, self.window_radius - self.window_safety_margin)
 
     def signed_distance(self, point: Sequence[float]) -> float:
-        """Distancia firmada al plano de la pared: s(p) = (p - t_v) · n."""
         p = np.asarray(point, dtype=float).reshape(3)
         return float(np.dot(p - self.center, self.normal))
 
     def sector(self, point: Sequence[float]) -> int:
-        """Devuelve +1 o -1 según el lado de la pared en el que se encuentra el punto."""
         return 1 if self.signed_distance(point) >= 0.0 else -1
 
     def radial_distance_to_window(self, point: Sequence[float]) -> float:
@@ -255,7 +252,6 @@ def formation_offsets(
 
 
 def formation_circumradius(num_drones: int, cfg: FormationConfig) -> float:
-    """Radio circunscrito horizontal de la formación."""
     offsets = formation_offsets(num_drones, cfg)
     return max(float(np.linalg.norm(o[:2])) for o in offsets)
 

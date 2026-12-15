@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Validación de simulación para Niveles 1–3, pared rotada y casos de E-stop.
+"""Validación de simulación para Niveles 1 a 3, pared rotada y casos de E-stop.
 Guarda métricas y gráficos en evidence/."""
 
 from __future__ import annotations
@@ -153,7 +153,7 @@ def plot_mission(res: Dict[str, object], out_path: Path) -> None:
     ax3d.set_xlabel('X [m]')
     ax3d.set_ylabel('Y [m]')
     ax3d.set_zlabel('Z [m]')
-    ax3d.set_title(f'{res["scenario"]} — Trayectoria 3D')
+    ax3d.set_title(f'{res["scenario"]} - Trayectoria 3D')
     ax3d.legend(loc='upper left', fontsize=8)
 
     ax_z = fig.add_subplot(1, 3, 2)
