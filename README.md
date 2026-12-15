@@ -232,6 +232,10 @@ Los 4 ensayos de falla (`EStop_Wall_Collision`, `EStop_Out_Of_Bounds`, `EStop_Po
 
 ![Nivel 3 - Pared rotada 30°](evidence/Nivel_3_Pared_Rotada_30deg.png)
 
+### Video de demostración
+
+- [Video de demostración del vuelo (MP4, 1080p)](evidence/Video-Demostracion.mp4)
+
 ## 5. Ejecución en laboratorio (vuelo real)
 
 1. Revisar [config/params_real.yaml](ros_ws/src/Grupo4/tp2_uav_nav/config/params_real.yaml) con las dimensiones reales del entorno, geometría de la ventana (`window_radius`, `wall_normal_axis`), `level` y nombres de tópicos.
