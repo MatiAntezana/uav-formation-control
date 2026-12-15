@@ -4,6 +4,10 @@ Grupo 4: Matias Luciano Antezana, Ignacio Schuemer y Segundo Santos Torrado.
 
 Paquete ROS 2 Jazzy (`ros_ws/src/Grupo4/tp2_uav_nav`) para navegación autónoma, vuelo en formación (1 a 3 Crazyflies) y supervisión de seguridad según la [consigna](tp2-uav.pdf).
 
+![Cruce de 3 Crazyflies en formación por el aro](evidence/demo_3cf_aro.gif)
+
+[Ver video completo (MP4, 1080p)](evidence/Video-Demostracion.mp4)
+
 ## Nodos
 
 | Nodo | Función |
@@ -101,10 +105,6 @@ Los 4 ensayos de falla (`EStop_Wall_Collision`, `EStop_Out_Of_Bounds`, `EStop_Po
 ![Nivel 3 - 3 CFs en formación](evidence/Nivel_3_3CF_Formacion.png)
 
 ![Nivel 3 - Pared rotada 30°](evidence/Nivel_3_Pared_Rotada_30deg.png)
-
-### Video de demostración
-
-- [Video de demostración (MP4, 1080p)](evidence/Video-Demostracion.mp4)
 
 ## Vuelo en laboratorio
 
