@@ -127,11 +127,8 @@ class SafetyMonitor:
         expected_drones: Optional[List[str]] = None,
         altitude_drones: Optional[List[str]] = None,
     ) -> EmergencyEvent:
-        """Ejecuta todas las comprobaciones de seguridad en orden de prioridad.
-
-        Una vez disparada, la parada de emergencia queda enclavada (latched) hasta
-        llamar explícitamente a `reset()`.
-        """
+        """Evalúa las condiciones de seguridad en orden de prioridad.
+        Una vez disparada la emergencia, queda enclavada hasta llamar a reset()."""
         if self._event.triggered:
             return self._event
 
@@ -139,7 +136,6 @@ class SafetyMonitor:
         safety_cfg = self.cfg.safety
         env_cfg = self.cfg.environment
 
-        # 1. Watchdog de pérdida de pose (> 0.20 s)
         if self._armed:
             for name in drones:
                 last_t = self._last_pose_time.get(name)
@@ -177,7 +173,6 @@ class SafetyMonitor:
 
         active_positions = {n: positions[n] for n in drones if n in positions}
 
-        # 2. Límites del ENTORNO (con tolerancia opcional bajo z_min por ruido de Mocap en piso)
         z_floor = env_cfg.z_min - max(0.0, float(safety_cfg.ground_z_tolerance))
         for name, pos in active_positions.items():
             in_bounds = (
@@ -198,7 +193,6 @@ class SafetyMonitor:
                     (name,),
                 )
 
-        # 3. Colisión con la PARED (fuera de la VENTANA)
         if wall is not None:
             for name, pos in active_positions.items():
                 if wall.collides_with_wall(pos, extra_margin=safety_cfg.wall_collision_margin):
@@ -214,7 +208,6 @@ class SafetyMonitor:
                         (name,),
                     )
 
-        # 4. Distancia mínima entre CF (< 0.15 m)
         for ni, nj, dist in pairwise_distances(active_positions):
             if dist < safety_cfg.min_inter_cf_distance:
                 return self._latch(
@@ -227,7 +220,6 @@ class SafetyMonitor:
                     (ni, nj),
                 )
 
-        # 5. Mecanismo adicional: efecto estela del rotor (downwash)
         if safety_cfg.check_downwash and len(active_positions) >= 2:
             dw = check_downwash_violation(
                 active_positions,
@@ -246,7 +238,6 @@ class SafetyMonitor:
                     (upper, lower),
                 )
 
-        # 6. Mecanismo adicional: altura mínima en vuelo de crucero
         if enforce_min_altitude and safety_cfg.check_min_altitude_in_cruise:
             z_limit = self.cfg.mission.min_flight_altitude - safety_cfg.min_altitude_margin
             alt_set = set(altitude_drones) if altitude_drones is not None else set(active_positions.keys())

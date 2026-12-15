@@ -70,18 +70,18 @@ def yaw_to_quat_xyzw(yaw: float) -> Tuple[float, float, float, float]:
 
 @dataclass(frozen=True)
 class WallWindowGeometry:
-    """Representación geométrica en SE(3) de la PARED y la VENTANA."""
+    """Representación geométrica en SE(3) de la pared y la ventana."""
 
-    center: np.ndarray            # t_v = [x_v, y_v, z_v]
-    rotation: np.ndarray          # R_v in SO(3)
-    normal: np.ndarray            # Vector normal unitario al plano de la pared
-    tangent_u: np.ndarray         # Eje tangente horizontal preferente en el plano de la pared
-    tangent_w: np.ndarray         # Eje tangente complementario (n x u, con w_z >= 0)
-    thickness: float              # Delta_P
-    clearance_dp: float           # D_P
-    window_radius: float          # r_v
-    window_safety_margin: float   # Margen radial para planificación
-    cf_collision_radius: float    # Radio físico de colisión del dron
+    center: np.ndarray
+    rotation: np.ndarray
+    normal: np.ndarray
+    tangent_u: np.ndarray
+    tangent_w: np.ndarray
+    thickness: float
+    clearance_dp: float
+    window_radius: float
+    window_safety_margin: float
+    cf_collision_radius: float
 
     @classmethod
     def from_pose(
@@ -98,7 +98,6 @@ class WallWindowGeometry:
         normal = rot[:, axis_idx]
         normal = normal / np.linalg.norm(normal)
 
-        # Construimos base ortonormal (u, w) con u horizontal si la pared es vertical/inclinada
         ref = np.array([0.0, 0.0, 1.0]) if abs(normal[2]) < 0.9 else np.array([1.0, 0.0, 0.0])
         tangent_u = np.cross(ref, normal)
         tangent_u = tangent_u / np.linalg.norm(tangent_u)
@@ -135,11 +134,7 @@ class WallWindowGeometry:
 
     @property
     def planning_standoff(self) -> float:
-        """Distancia mínima al plano medio usada por el planificador.
-
-        Usa Delta_P/2 + D_P para satisfacer tanto D_P respecto del plano medio
-        como respecto de la cara de la pared.
-        """
+        """Distancia mínima al plano medio de la pared (Delta_P/2 + D_P)."""
         return self.half_thickness + self.clearance_dp
 
     @property
@@ -174,7 +169,6 @@ class WallWindowGeometry:
         slab_limit = self.half_thickness + self.cf_collision_radius + extra_margin
         if s > slab_limit:
             return False
-        # Dentro del espesor de la pared: solo está libre si pasa dentro del cilindro de la ventana
         return not self.is_inside_window_cylinder(point, radius_margin=self.cf_collision_radius + extra_margin)
 
     def violates_clearance_dp(self, point: Sequence[float]) -> bool:
@@ -191,7 +185,6 @@ class WallWindowGeometry:
         z_hi = env.z_max - env.planning_margin
         if z_lo <= c[2] <= z_hi:
             return c
-        # Desplazamos a lo largo de la componente vertical en el plano de la pared (tangent_w)
         z_target = float(np.clip(c[2], z_lo, z_hi))
         if abs(self.tangent_w[2]) > 1e-6:
             shift = (z_target - c[2]) / self.tangent_w[2]
@@ -238,14 +231,8 @@ def formation_offsets(
     cfg: FormationConfig,
     heading_override: float | None = None,
 ) -> List[np.ndarray]:
-    """Devuelve offsets horizontales (dz = 0) que cumplen d_ij = d_nom in [0.25, 0.30] m.
-
-    - N = 1: origen [0, 0, 0].
-    - N = 2: segmento horizontal de longitud nominal_distance.
-    - N = 3: triángulo equilátero horizontal de lado nominal_distance (todos los pares
-      equidistantes a d_nom y coplanares en Z para evitar downwash), con el vértice
-      líder (k = 0) apuntando en dirección `heading`.
-    """
+    """Devuelve offsets horizontales (dz=0) para 1, 2 o 3 drones con separación d_nom.
+    En N=3 forma un triángulo equilátero coplanar orientado según heading."""
     d = float(cfg.nominal_distance)
     heading = float(cfg.heading_rad) if heading_override is None else float(heading_override)
     if num_drones == 1:
@@ -279,10 +266,7 @@ def formation_normal_extent(
     normal: Sequence[float],
     heading_override: float | None = None,
 ) -> float:
-    """Proyección máxima de los offsets horizontales de formación sobre la normal de la pared.
-
-    Para pared vertical vale ~R_form; para pared horizontal (techo, n=[0,0,1]) vale 0.0 m.
-    """
+    """Proyección máxima de los offsets horizontales de formación sobre la normal de la pared."""
     if num_drones <= 1:
         return 0.0
     n = np.asarray(normal, dtype=float).reshape(3)
@@ -313,10 +297,7 @@ def check_downwash_violation(
     xy_radius: float,
     z_delta: float,
 ) -> List[Tuple[str, str, float, float]]:
-    """Detecta pares donde un dron está directamente debajo de otro (efecto estela).
-
-    Retorna lista de (upper_name, lower_name, d_xy, d_z).
-    """
+    """Detecta pares en riesgo de downwash; retorna (upper, lower, d_xy, d_z)."""
     names = sorted(positions.keys())
     violations: List[Tuple[str, str, float, float]] = []
     for i in range(len(names)):
@@ -353,10 +334,7 @@ def optimal_slot_assignment(
     slots: Sequence[np.ndarray],
     min_clearance: float = 0.24,
 ) -> Tuple[Dict[str, np.ndarray], bool]:
-    """Asigna N drones a N slots minimizando distancia y evitando cruces.
-
-    Retorna (asignación {name: slot}, simultaneous_safe).
-    """
+    """Asigna N drones a N slots minimizando distancia; retorna (asignación, simultaneous_safe)."""
     names = list(current_positions.keys())
     n = len(names)
     if n != len(slots):
@@ -421,11 +399,7 @@ def default_ground_origins(
     wall: WallWindowGeometry,
     env: EnvironmentConfig,
 ) -> Dict[str, np.ndarray]:
-    """Genera posiciones de ORIGEN en el piso (Z=0) alrededor de un centroide.
-
-    Las ubicaciones se distribuyen a lo largo de la tangente horizontal de la pared
-    para que queden en el mismo sector, fuera de formación (> 0.30 m) y sin downwash.
-    """
+    """Genera posiciones de origen en piso (Z=0) paralelas a la pared y fuera de formación."""
     n = len(drone_names)
     c = np.asarray(centroid, dtype=float).reshape(3).copy()
     c[2] = env.z_min
@@ -434,7 +408,6 @@ def default_ground_origins(
         p[2] = env.z_min
         return {drone_names[0]: p}
 
-    # Dirección horizontal paralela a la pared
     u_horiz = wall.tangent_u.copy()
     u_horiz[2] = 0.0
     u_norm = float(np.linalg.norm(u_horiz))

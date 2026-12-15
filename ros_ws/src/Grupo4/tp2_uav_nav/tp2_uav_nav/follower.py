@@ -21,7 +21,7 @@ class DroneCommand:
     velocity: np.ndarray
     acceleration: np.ndarray
     yaw: float = 0.0
-    action: str = 'setpoint'  # 'setpoint', 'takeoff', 'takeoff_wait', 'land', 'land_wait', 'emergency_land'
+    action: str = 'setpoint'
     step_duration: float = 0.0
     target_z: float = 0.0
     active: bool = True
@@ -148,13 +148,11 @@ class FormationFollower:
         active_set = set(active_names)
         altitude_names = cur.get_altitude_drones()
 
-        # Evaluamos referencia en el progreso actual s
         ref_pos, ref_vel, ref_acc = cur.evaluate(self.s)
 
         if ctrl.open_loop:
             return self._step_open_loop(dt, cur, active_names, active_set, altitude_names)
 
-        # Error máximo de seguimiento entre los drones activos en este paso
         max_err = 0.0
         for name in active_names:
             if name in positions:
@@ -162,9 +160,6 @@ class FormationFollower:
                 if err > max_err:
                     max_err = err
 
-        # Avance sincronizado del progreso s in [0, 1]
-        # Solo frenamos el reloj virtual cuando hay formacion activa o error muy alto;
-        # en pasos individuales (ej. cruce por ventana) evitamos tirones de stop-and-go.
         if self.s < 1.0:
             if cur.in_formation:
                 excess_err = max(0.0, max_err - max(ctrl.sync_deadband, 0.025))
@@ -178,7 +173,6 @@ class FormationFollower:
         else:
             sync_scale = 0.0
 
-        # Cálculo de comandos en lazo cerrado
         v_limit = ctrl.formation_max_velocity if cur.in_formation else ctrl.max_velocity
         if cur.is_takeoff:
             v_limit = max(ctrl.takeoff_speed, 0.25)
@@ -188,7 +182,6 @@ class FormationFollower:
         commands: Dict[str, DroneCommand] = {}
         for name in names:
             if name not in active_set:
-                # Dron esperando en tierra para incorporarse en una ronda posterior
                 commands[name] = DroneCommand(
                     name=name,
                     position=ref_pos[name].copy(),
@@ -206,7 +199,6 @@ class FormationFollower:
             v_ff = ref_vel[name] * sync_scale if self.s < 1.0 else np.zeros(3, dtype=float)
             v_cmd = v_ff + ctrl.kp_pos * pos_err
 
-            # Término de consenso inter-CF solo durante vuelo en formación entre drones activos
             if cur.in_formation and len(active_names) >= 2 and name in cur.formation_offsets:
                 consensus = np.zeros(3, dtype=float)
                 oi = cur.formation_offsets[name]
@@ -223,7 +215,6 @@ class FormationFollower:
             if speed > v_limit:
                 v_cmd = v_cmd * (v_limit / speed)
 
-            # Setpoint de posición corregido (para backends de posición / go_to)
             p_set = p_meas + v_cmd * ctrl.position_lookahead_dt
             z_lo = (
                 self.cfg.mission.min_flight_altitude
@@ -258,7 +249,6 @@ class FormationFollower:
 
         self._step_started = True
 
-        # Condición de finalización del paso actual (evaluada sobre drones activos)
         reported_dwell = self.dwell_elapsed
         if self.s >= 1.0:
             if cur.is_landing:
@@ -319,7 +309,6 @@ class FormationFollower:
                 else:
                     self._advance_step()
             elif cur.dwell_time > 0.0 and cur.stage == MissionStage.DWELL_TARGET:
-                # Exigir estabilidad continua en el OBJETIVO durante los 2 segundos
                 self.dwell_elapsed = 0.0
                 reported_dwell = 0.0
 
@@ -420,7 +409,6 @@ class FormationFollower:
 
         self._step_started = True
 
-        # Transicion de etapa solo por tiempo (con breve asentamiento antes de formacion/despegue/aterrizaje)
         reported_dwell = self.dwell_elapsed if cur.dwell_time > 0.0 else 0.0
         if self.s >= 1.0:
             next_step = (

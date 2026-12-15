@@ -1,22 +1,4 @@
-"""Formulación unificada de trayectorias 3D (Path-Velocity C^2).
-
-Separa explícitamente la geometría del camino de su ley temporal:
-  - Camino espacial `ArcLengthPath`: polilínea 3D suavizada con arcos circulares
-    de radio acotado y parametrización exacta por longitud de arco u in [0, L].
-    Provee posición gamma(u), tangente unitaria gamma'(u) y curvatura vectorial gamma''(u).
-  - Ley temporal `smooth_s_curve`: perfil C^2 (rampas cúbicas de velocidad + crucero
-    constante) que mapea s = t/T in [0, 1] -> sigma(s) in [0, 1] con velocidad y
-    aceleración nulas en los extremos.
-  - Composición exacta:
-        p(t) = gamma(u(t))
-        v(t) = gamma'(u) * du/dt                (escala como 1/T)
-        a(t) = gamma'(u) * d2u/dt2 + gamma''(u) * (du/dt)^2  (escala como 1/T^2)
-
-Gracias a la ley de escala exacta (v ~ 1/T, a ~ 1/T^2), la duración mínima
-dinámicamente factible T_min que respeta simultáneamente ||v|| <= v_max y
-||a|| <= a_max (incluyendo la aceleración centrípeta en curvas) se calcula en
-forma cerrada y admite escalado exacto a un tiempo objetivo T >= T_min.
-"""
+"""Trayectorias 3D parametrizadas por longitud de arco y perfil temporal C^2."""
 
 from __future__ import annotations
 
@@ -30,17 +12,8 @@ DEFAULT_RAMP_FRACTION: float = 0.25
 
 
 def smooth_s_curve(s: float, ramp: float = DEFAULT_RAMP_FRACTION) -> Tuple[float, float, float]:
-    """Evalúa el perfil temporal C^2 normalizado en s in [0, 1].
-
-    Retorna (sigma, dsigma_ds, d2sigma_ds2) con:
-      - sigma(0) = 0, sigma(1) = 1
-      - dsigma(0) = dsigma(1) = 0
-      - d2sigma(0) = d2sigma(1) = 0 (y continuidad C^2 en s = r y s = 1 - r)
-
-    En cada rampa [0, r] y [1 - r, 1], la velocidad sigue el polinomio cúbico
-    h(tau) = 3*tau^2 - 2*tau^3, cuya integral es tau^3 - 0.5*tau^4 y cuya derivada
-    es 6*tau*(1 - tau).
-    """
+    """Perfil temporal C^2 en s in [0, 1] con velocidad y aceleración nulas en extremos.
+    Retorna (sigma, dsigma_ds, d2sigma_ds2)."""
     sc = float(np.clip(s, 0.0, 1.0))
     r = float(np.clip(ramp, 0.05, 0.5))
     v_peak = 1.0 / (1.0 - r)
@@ -68,7 +41,7 @@ def smooth_s_curve(s: float, ramp: float = DEFAULT_RAMP_FRACTION) -> Tuple[float
 @dataclass(frozen=True)
 class _LineSegment:
     start: np.ndarray
-    direction: np.ndarray  # vector unitario
+    direction: np.ndarray
     length: float
 
     def evaluate(self, local_u: float) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
@@ -79,8 +52,8 @@ class _LineSegment:
 @dataclass(frozen=True)
 class _ArcSegment:
     center: np.ndarray
-    e1: np.ndarray  # eje radial inicial (unitario)
-    e2: np.ndarray  # eje tangente inicial (unitario, ortogonal a e1)
+    e1: np.ndarray
+    e2: np.ndarray
     radius: float
     angle: float
     length: float
@@ -106,13 +79,8 @@ def _deduplicate_waypoints(waypoints: Sequence[np.ndarray], tol: float = 1e-6) -
 
 
 class ArcLengthPath:
-    """Camino 3D suavizado con arcos circulares, parametrizado exactamente por longitud de arco.
-
-    - Los tramos rectos (ej. cruce por el eje de la ventana) se conservan exactos.
-    - Cada vértice intermedio se empalma con un arco circular tangente de radio <= blend_radius
-      (limitado geométricamente para que los arcos nunca se solapen ni excedan los segmentos).
-    - Provee evaluación exacta de gamma(u), gamma'(u) (unitaria) y gamma''(u) (curvatura).
-    """
+    """Polilínea 3D suavizada con arcos circulares y parametrizada por longitud de arco.
+    Devuelve posición, tangente unitaria y vector de curvatura en cualquier u in [0, L]."""
 
     def __init__(self, waypoints: Sequence[np.ndarray], blend_radius: float = 0.18) -> None:
         pts = _deduplicate_waypoints(waypoints)
@@ -139,7 +107,6 @@ class ArcLengthPath:
                 self._append_primitive(_LineSegment(pts[0], delta / length, length))
             return
 
-        # Vectores unitarios y longitudes de cada segmento original
         seg_dirs: List[np.ndarray] = []
         seg_lens: List[float] = []
         for i in range(n - 1):
@@ -148,8 +115,6 @@ class ArcLengthPath:
             seg_lens.append(length)
             seg_dirs.append(d / max(length, 1e-12))
 
-        # Offset tangencial d_i deseado en cada vértice interior i in [1, n-2]
-        # Para un ángulo de giro theta entre u1 y u2: d = R * tan(theta / 2)
         n_corners = n - 2
         d_offsets = [0.0] * n_corners
         turn_angles = [0.0] * n_corners
@@ -164,10 +129,8 @@ class ArcLengthPath:
                 continue
             tan_half = float(np.tan(0.5 * theta))
             d_req = blend_radius * tan_half
-            # Limitar a <= 45% de cada segmento adyacente para evitar solapamiento
             d_offsets[c_idx] = min(d_req, 0.45 * seg_lens[c_idx], 0.45 * seg_lens[c_idx + 1])
 
-        # Garantizar que dos esquinas consecutivas en un mismo segmento no se solapen
         for seg_idx in range(1, n - 2):
             d_left = d_offsets[seg_idx - 1]
             d_right = d_offsets[seg_idx]
@@ -195,7 +158,6 @@ class ArcLengthPath:
 
             if d_off > 1e-7 and theta > 1e-3:
                 radius = d_off / float(np.tan(0.5 * theta))
-                # Vector perpendicular a u1 en el plano (u1, u2), apuntando hacia el centro del arco
                 n_in = u2 - float(np.dot(u2, u1)) * u1
                 n_norm = float(np.linalg.norm(n_in))
                 if n_norm > 1e-9 and radius > 1e-6:
@@ -237,7 +199,6 @@ class ArcLengthPath:
             return self.waypoints[0].copy(), np.zeros(3, dtype=float), np.zeros(3, dtype=float)
 
         uc = float(np.clip(u, 0.0, self.total_length))
-        # Búsqueda lineal (pocas primitivas: típicamente 1..7)
         for idx, prim in enumerate(self._primitives):
             u0 = self._cum_lengths[idx]
             u1 = self._cum_lengths[idx + 1]
@@ -254,11 +215,8 @@ def evaluate_path_at_progress(
     ramp: float = DEFAULT_RAMP_FRACTION,
     arc_slice: Optional[Tuple[float, float]] = None,
 ) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Evalúa (posición, velocidad, aceleración) en s in [0, 1] con la ley Path-Velocity C^2.
-
-    Si `arc_slice = (u_start, u_end)` se indica, recorre ese sub-intervalo del camino
-    compartido (usado para el cruce en fila india `single_file`).
-    """
+    """Evalúa (pos, vel, acc) en s in [0, 1] usando el perfil C^2.
+    Admite un sub-intervalo arc_slice=(u_start, u_end) sobre caminos compartidos."""
     u_start = 0.0 if arc_slice is None else float(arc_slice[0])
     u_end = path.total_length if arc_slice is None else float(arc_slice[1])
     span = u_end - u_start
@@ -299,11 +257,8 @@ def compute_min_duration(
     target_duration: Optional[float] = None,
     samples: int = 81,
 ) -> float:
-    """Calcula la duración mínima T que garantiza ||v(t)|| <= v_max y ||a(t)|| <= a_max.
-
-    Usa la propiedad exacta de escala (v ~ 1/T, a ~ 1/T^2) evaluando los picos en T = 1 s
-    sobre todos los drones del paso. Si `target_duration` se indica y es >= T_min, lo respeta.
-    """
+    """Calcula la duración mínima T que respeta v_max y a_max (incluyendo aceleración centrípeta).
+    Si target_duration >= T_min, escala al tiempo pedido."""
     v_peak_unit = 0.0
     a_peak_unit = 0.0
 

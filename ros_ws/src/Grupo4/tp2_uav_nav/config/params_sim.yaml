@@ -1,5 +1,4 @@
-# Configuración de simulación TP2 — Sistema de navegación autónoma y vuelo en formación (Crazyflie)
-# Todas las variables físicas, geométricas, de misión y seguridad están parametrizadas.
+# Configuracion de simulacion TP2
 
 environment:
   x_min: -2.0
@@ -11,48 +10,48 @@ environment:
   planning_margin: 0.18
 
 wall_window:
-  wall_thickness: 0.10          # Delta_P [m]
-  wall_clearance: 0.25          # D_P [m] distancia mínima respecto del plano de la PARED
-  window_radius: 0.35           # r_v [m] radio de la abertura cilíndrica VENTANA
-  window_safety_margin: 0.08    # Margen radial interno al cruzar la ventana [m]
-  wall_normal_axis: "x"         # Eje local de R_v que representa la normal ('x', 'y', 'z')
-  cf_collision_radius: 0.05     # Radio físico de colisión del Crazyflie [m]
+  wall_thickness: 0.10
+  wall_clearance: 0.25
+  window_radius: 0.35
+  window_safety_margin: 0.08
+  wall_normal_axis: "x"
+  cf_collision_radius: 0.05
   default_window_xyz: [0.0, 0.0, 1.0]
   default_window_quat_xyzw: [0.0, 0.0, 0.0, 1.0]
 
 mission:
-  level: 3                      # 1: 1 CF | 2: 2 CFs | 3: 3 CFs (sobrescribible por launch arg)
+  level: 3
   drone_names: ["cf1", "cf2", "cf3"]
-  min_flight_altitude: 0.50     # Altura mínima de vuelo [m]
-  takeoff_altitude: 0.54        # Altura objetivo de despegue (>= 0.50 m incluso frenando rápido) [m]
-  cruise_altitude: 1.00         # Altura nominal de crucero [m]
-  dwell_time: 2.0               # Permanencia estable en OBJETIVO [s]
-  takeoff_hold_time: 0.25       # Estabilización breve al finalizar el despegue [s]
+  min_flight_altitude: 0.50
+  takeoff_altitude: 0.54
+  cruise_altitude: 1.00
+  dwell_time: 2.0
+  takeoff_hold_time: 0.25
   use_initial_pose_as_origin: false
   origin_centroid: [-1.20, 0.0, 0.0]
   target_centroid: [1.20, 0.0, 1.00]
-  ground_spacing: 0.40          # Separación en piso al autogenerar orígenes (> 0.30 m)
-  position_tolerance: 0.035     # Tolerancia de llegada [m]
-  landing_z_threshold: 0.05     # Umbral de aterrizaje [m]
+  ground_spacing: 0.40
+  position_tolerance: 0.035
+  landing_z_threshold: 0.05
   auto_start: true
-  progressive_join: false       # true: 1 CF -> se suma 2do -> se suma 3ro en ciclos sucesivos
-  target_duration: 0.0          # Tiempo objetivo total de misión [s] (0.0 = mínimo factible)
+  progressive_join: false
+  target_duration: 0.0
 
 formation:
-  min_distance: 0.25            # Distancia mínima exigida entre CF en formación [m]
-  max_distance: 0.30            # Distancia máxima exigida entre CF en formación [m]
-  nominal_distance: 0.275       # Distancia nominal objetivo (centro de banda) [m]
-  heading_rad: 0.0              # Orientación horizontal base de la formación [rad]
-  single_file_spacing: 0.40     # Separación en fila india al cruzar la ventana (> 0.30 m) [m]
-  queue_lateral_spacing: 0.38   # Separación lateral en cola (fallback para techo/inclinadas) [m]
-  window_standoff_extra: 0.12   # Margen adicional de staging respecto a la pared [m]
-  transit_min_clearance: 0.24   # Separación mínima de segmentos en transiciones [m]
+  min_distance: 0.25
+  max_distance: 0.30
+  nominal_distance: 0.275
+  heading_rad: 0.0
+  single_file_spacing: 0.40
+  queue_lateral_spacing: 0.38
+  window_standoff_extra: 0.12
+  transit_min_clearance: 0.24
 
 control:
   rate_hz: 50.0
-  control_mode: "position"      # "position" | "full_state" | "go_to" | "velocity"
-  open_loop: true               # true: referencias por tiempo sin feedback externo ni consenso
-  open_loop_settle_time: 0.30   # Asentamiento breve antes de formacion/despegue/aterrizaje [s]
+  control_mode: "position"
+  open_loop: true
+  open_loop_settle_time: 0.30
   max_velocity: 1.00
   formation_max_velocity: 0.90
   window_max_velocity: 0.95
@@ -67,9 +66,9 @@ control:
 
 safety:
   rate_hz: 50.0
-  pose_timeout_sec: 0.20        # E-stop si no llega pose durante > 0.20 s
-  tv_timeout_sec: 0.0           # 0.0 = T_v puede ser estática (publicada al inicio)
-  min_inter_cf_distance: 0.15   # E-stop si distancia entre cualquier par < 0.15 m
+  pose_timeout_sec: 0.20
+  tv_timeout_sec: 0.0
+  min_inter_cf_distance: 0.15
   check_downwash: true
   downwash_xy_radius: 0.18
   downwash_z_delta: 0.08

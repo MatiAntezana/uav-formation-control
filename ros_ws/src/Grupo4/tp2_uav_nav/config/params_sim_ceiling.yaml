@@ -1,5 +1,4 @@
-# Preset de simulación TP2 — PARED HORIZONTAL (VENTANA EN TECHO, normal = [0, 0, 1])
-# Demuestra soporte completo en SE(3) con cruce vertical sin downwash (Niveles 1, 2 y 3).
+# Configuracion de simulacion con ventana horizontal en techo (normal = [0, 0, 1])
 
 environment:
   x_min: -2.0
@@ -15,7 +14,7 @@ wall_window:
   wall_clearance: 0.25
   window_radius: 0.38
   window_safety_margin: 0.08
-  wall_normal_axis: "z"         # Vector normal al plano XY -> ventana horizontal en techo
+  wall_normal_axis: "z"
   cf_collision_radius: 0.05
   default_window_xyz: [0.0, 0.0, 1.15]
   default_window_quat_xyzw: [0.0, 0.0, 0.0, 1.0]
@@ -25,12 +24,12 @@ mission:
   drone_names: ["cf1", "cf2", "cf3"]
   min_flight_altitude: 0.50
   takeoff_altitude: 0.54
-  cruise_altitude: 0.75         # Crucero inicial debajo del techo (z_v - standoff = 0.85 m)
+  cruise_altitude: 0.75
   dwell_time: 2.0
   takeoff_hold_time: 0.25
   use_initial_pose_as_origin: false
   origin_centroid: [-1.00, 0.0, 0.0]
-  target_centroid: [1.00, 0.0, 1.65]   # OBJETIVO arriba del techo (sector +1)
+  target_centroid: [1.00, 0.0, 1.65]
   ground_spacing: 0.40
   position_tolerance: 0.035
   landing_z_threshold: 0.05

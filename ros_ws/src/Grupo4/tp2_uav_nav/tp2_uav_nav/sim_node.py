@@ -25,7 +25,7 @@ class SimDroneState:
     position: np.ndarray
     velocity: np.ndarray
     cmd_velocity: np.ndarray
-    mode: str = 'idle'  # 'idle', 'velocity', 'position', 'takeoff', 'land'
+    mode: str = 'idle'
     target_pos: Optional[np.ndarray] = None
     target_z: float = 0.0
 
@@ -107,7 +107,6 @@ class MultiCrazyflieSim:
             self.states[target].position[0] = self.cfg.environment.x_max + 0.15
             return f'{target} desplazado fuera del ENTORNO.'
         if kind == 'wall_hit':
-            # Coloca el dron dentro del espesor de la pared y fuera de la ventana
             hit_pt = self.wall.center + (self.wall.window_radius + 0.30) * self.wall.tangent_u
             hit_pt[2] = max(hit_pt[2], 0.8)
             self.states[target].position = hit_pt
@@ -227,7 +226,6 @@ class SimNode(Node):
         self._sim_thread = threading.Thread(target=self._sim_loop, daemon=True)
         self._sim_thread.start()
 
-        # Publicamos TF y T_v en timers separados para que nunca bloqueen el hilo de poses
         self.create_timer(0.1, self._on_publish_tf)
         self.create_timer(1.0 / max(self.cfg.sim.wall_publish_hz, 1.0), self._on_publish_wall)
         self._on_publish_wall()

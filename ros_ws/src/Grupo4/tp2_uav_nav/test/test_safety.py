@@ -23,7 +23,6 @@ def test_estop_wall_collision():
     mon.register_pose('cf1', 1.0)
     mon.arm(1.0, ['cf1'])
 
-    # Dron colisiona con la pared fuera de la ventana
     ev = mon.check(1.02, {'cf1': np.array([0.02, 1.0, 1.0])}, wall)
     assert ev.triggered
     assert ev.code == EmergencyCode.WALL_COLLISION
@@ -58,10 +57,8 @@ def test_estop_pose_timeout_over_0_2_sec():
         'cf1': np.array([-1.0, -0.3, 0.8]),
         'cf2': np.array([-1.0, 0.3, 0.8]),
     }
-    # Dentro del límite (0.15 s): sin emergencia
     assert not mon.check(10.15, positions, wall).triggered
 
-    # cf1 se actualiza pero cf2 supera 0.20 s -> E-STOP
     mon.register_pose('cf1', 10.22)
     ev = mon.check(10.22, positions, wall)
     assert ev.triggered
@@ -97,7 +94,6 @@ def test_estop_downwash_and_min_altitude_and_latching():
     mon.register_pose('cf2', 1.0)
     mon.arm(1.0, ['cf1', 'cf2'])
 
-    # Apilamiento vertical (downwash)
     ev = mon.check(
         1.05,
         {'cf1': np.array([-1.0, 0.0, 1.1]), 'cf2': np.array([-1.0, 0.02, 0.7])},
@@ -106,7 +102,6 @@ def test_estop_downwash_and_min_altitude_and_latching():
     assert ev.triggered
     assert ev.code == EmergencyCode.DOWNWASH_VIOLATION
 
-    # Debe permanecer enclavado incluso si vuelven a posiciones seguras hasta reset()
     ev_after = mon.check(
         1.08,
         {'cf1': np.array([-1.0, -0.3, 1.0]), 'cf2': np.array([-1.0, 0.3, 1.0])},
@@ -115,7 +110,6 @@ def test_estop_downwash_and_min_altitude_and_latching():
     assert ev_after.triggered
     assert ev_after.code == EmergencyCode.DOWNWASH_VIOLATION
 
-    # Tras reset(), valida altura mínima en crucero
     mon.reset()
     mon.register_pose('cf1', 2.0)
     mon.register_pose('cf2', 2.0)

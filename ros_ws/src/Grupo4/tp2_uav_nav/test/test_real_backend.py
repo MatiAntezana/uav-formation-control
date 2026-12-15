@@ -34,11 +34,9 @@ def test_safety_ground_z_tolerance_allows_mocap_floor_noise():
     mon.register_pose('cf1', 1.0)
     mon.arm(1.0, ['cf1'])
 
-    # Ruido Mocap en piso (-0.02 m) dentro de la tolerancia: sin E-stop
     ev_ok = mon.check(1.02, {'cf1': np.array([-1.0, 0.0, -0.02])}, wall)
     assert not ev_ok.triggered
 
-    # Debajo de z_min - ground_z_tolerance (-0.06 m): dispara OUT_OF_BOUNDS
     ev_bad = mon.check(1.04, {'cf1': np.array([-1.0, 0.0, -0.06])}, wall)
     assert ev_bad.triggered
     assert ev_bad.code == EmergencyCode.OUT_OF_BOUNDS
@@ -108,7 +106,6 @@ def test_crazyswarm2_backend_high_level_lifecycle_and_estop_one_shot():
         assert backend._has_cs2
         _spin_for(exe, 0.15)
 
-        # 1. Takeoff llama al servicio una vez; takeoff_wait no publica setpoints
         backend.send_command(
             DroneCommand(
                 name='cf1',
@@ -137,7 +134,6 @@ def test_crazyswarm2_backend_high_level_lifecycle_and_estop_one_shot():
         assert events == [('takeoff', 0.58)]
         assert len(pos_msgs) == 0
 
-        # 2. Crucero publica cmd_position
         backend.send_command(
             DroneCommand(
                 name='cf1',
@@ -151,7 +147,6 @@ def test_crazyswarm2_backend_high_level_lifecycle_and_estop_one_shot():
         _spin_for(exe, 0.10)
         assert len(pos_msgs) == 1
 
-        # 3. Aterrizaje llama notify_setpoints_stop(0) ANTES de land y una sola vez; DONE no spamea
         backend.send_command(
             DroneCommand(
                 name='cf1',
@@ -190,8 +185,6 @@ def test_crazyswarm2_backend_high_level_lifecycle_and_estop_one_shot():
         assert events == [('takeoff', 0.58), ('notify_stop', 0), ('land', 0.02)]
         assert len(pos_msgs) == 1
 
-        # 4. E-stop desde un backend sin streaming previo (caso SafetyNode):
-        #    siempre envía notify_stop(0) + land UNA sola vez aunque se invoque repetidas veces.
         events.clear()
         safety_backend = Crazyswarm2Backend(node, cfg, ['cf1'])
         _spin_for(exe, 0.10)
@@ -200,7 +193,6 @@ def test_crazyswarm2_backend_high_level_lifecycle_and_estop_one_shot():
         _spin_for(exe, 0.20)
         assert events == [('notify_stop', 0), ('land', 0.02)]
 
-        # 5. FullState incluye cuaternión unitario válido tras reset()
         safety_backend.reset()
         cfg.control.control_mode = 'full_state'
         safety_backend.send_command(
@@ -250,15 +242,12 @@ def test_triangle_formation_points_forward_outbound_and_return():
         pts = np.array(list(step.end_positions.values()), dtype=float)
         centroid = np.mean(pts, axis=0)
         projs = sorted(float(np.dot((p - centroid)[:2], d)) for p in pts)
-        # Dos escoltas atrás (-R/2) y un líder adelante (+R)
         assert np.isclose(projs[0], -0.5 * r_nom, atol=1e-3), f'{stage}: {projs}'
         assert np.isclose(projs[1], -0.5 * r_nom, atol=1e-3), f'{stage}: {projs}'
         assert np.isclose(projs[2], +1.0 * r_nom, atol=1e-3), f'{stage}: {projs}'
 
-    # Ida hacia -X (hacia Ventana1 y OBJETIVO)
     _assert_arrow_along(MissionStage.CRUISE_OUT_1, np.array([-1.0, 0.0]))
     _assert_arrow_along(MissionStage.CRUISE_OUT_2, np.array([-1.0, 0.0]))
-    # Vuelta hacia +X (desde Ventana1 hacia ORIGEN)
     _assert_arrow_along(MissionStage.CRUISE_RET_2, np.array([+1.0, 0.0]))
 
 
@@ -324,7 +313,6 @@ def test_planner_node_replans_on_rviz_goal_pose_and_ignores_in_flight():
     status_pub = helper.create_publisher(String, planner.cfg.topics.mission_status_topic, 10)
 
     try:
-        # 1. Publicar pose de pared para generar plan inicial
         wmsg = PoseStamped()
         wmsg.pose.position.x = 0.0
         wmsg.pose.position.y = 0.0
@@ -334,7 +322,6 @@ def test_planner_node_replans_on_rviz_goal_pose_and_ignores_in_flight():
         _spin_for(exe, 0.25)
         assert len(plans) == 1
 
-        # 2. Enviar nuevo objetivo vía /goal_pose (como RViz2 2D Goal Pose, con z=0 en la grilla)
         gmsg = PoseStamped()
         gmsg.pose.position.x = 1.35
         gmsg.pose.position.y = -0.55
@@ -348,7 +335,6 @@ def test_planner_node_replans_on_rviz_goal_pose_and_ignores_in_flight():
         assert np.isclose(tc[1], -0.55, atol=0.05)
         assert tc[2] >= planner.cfg.mission.min_flight_altitude
 
-        # 3. En vuelo (stage != IDLE) debe ignorar clics accidentales en RViz2
         smsg = String()
         smsg.data = json.dumps({'stage': 'CRUISE_OUT_1'})
         status_pub.publish(smsg)

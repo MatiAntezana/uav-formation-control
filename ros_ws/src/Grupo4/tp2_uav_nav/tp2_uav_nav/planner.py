@@ -152,11 +152,7 @@ class MissionPlan:
         return max_v, max_a
 
     def scale_to_target_duration(self, target_duration: float) -> None:
-        """Escala uniformemente los pasos de movimiento si target_duration > total_duration.
-
-        Como v ~ 1/T y a ~ 1/T^2, escalar T por alpha >= 1 siempre mantiene ||v|| <= v_max
-        y ||a|| <= a_max, logrando llegada exacta en el tiempo pedido.
-        """
+        """Escala la duración de los pasos de movimiento si target_duration > total_duration."""
         if target_duration <= 0.0:
             return
         min_total = self.total_duration
@@ -264,7 +260,6 @@ class MissionPlanner:
                 if name not in measured_poses:
                     raise ValueError(f'Falta pose inicial de {name} para fijar ORIGEN.')
                 p = np.asarray(measured_poses[name], dtype=float).reshape(3).copy()
-                # Preserva la altura real del pad en piso (ej. z0 ~ 0.06 m) acotada a [z_min, z_min + 0.25]
                 p[2] = float(np.clip(p[2], self.cfg.environment.z_min, self.cfg.environment.z_min + 0.25))
                 out[name] = p
             return out
@@ -358,12 +353,7 @@ class MissionPlanner:
 
     @staticmethod
     def _horizontal_wall_axes(wall: WallWindowGeometry) -> Tuple[np.ndarray, np.ndarray]:
-        """Base ortonormal (e1, e2) en el plano XY asociada a una pared 3D arbitraria.
-
-        e1 es la proyección horizontal de tangent_u; e2 apunta en XY a lo largo de la
-        proyección horizontal de la normal (si la pared está inclinada) o perpendicular a e1
-        (si la pared es horizontal tipo techo).
-        """
+        """Devuelve base ortonormal (e1, e2) en el plano XY asociada a la pared."""
         e1 = wall.tangent_u.copy()
         e1[2] = 0.0
         n1 = float(np.linalg.norm(e1))
@@ -373,7 +363,6 @@ class MissionPlanner:
         n_xy_norm = float(np.linalg.norm(n_xy))
         if n_xy_norm > 0.15:
             e2 = n_xy / n_xy_norm
-            # Re-ortogonalizar e1 frente a e2 en XY
             e1 = np.array([-e2[1], e2[0], 0.0], dtype=float)
         else:
             e2 = np.cross(np.array([0.0, 0.0, 1.0], dtype=float), e1)
@@ -387,13 +376,8 @@ class MissionPlanner:
         num_drones: int,
         wall: WallWindowGeometry,
     ) -> List[np.ndarray]:
-        """Calcula posiciones de espera pre/post ventana libres de colisión y downwash en 3D.
-
-        - Pared vertical (|n_z| <= 0.30): cola lateral simétrica a lo largo de tangent_u.
-        - Pared inclinada u horizontal tipo techo (|n_z| > 0.30): semicírculos horizontales
-          en semiplanos XY OPUESTOS según `sector_sign`, garantizando que ningún dron que
-          espera arriba quede jamás encima de uno que espera abajo (cero downwash).
-        """
+        """Calcula posiciones de espera pre/post ventana libres de colisión y downwash.
+        Usa cola lateral en paredes verticales y semicírculos XY opuestos en techo/inclinadas."""
         if num_drones == 1:
             return [anchor.copy()]
 
@@ -432,7 +416,6 @@ class MissionPlanner:
         else:
             u_horiz /= u_norm
 
-        # Buscamos un desplazamiento lateral shift para que todos los slots entren en ENTORNO
         for candidate_s_lat in (s_lat, max(0.32, s_lat * 0.85), 0.28):
             offs = [-candidate_s_lat, candidate_s_lat] if num_drones == 2 else [-candidate_s_lat, 0.0, candidate_s_lat]
             for shift in np.linspace(0.0, 0.8, 17):
@@ -445,7 +428,6 @@ class MissionPlanner:
                     ):
                         return slots
 
-        # Fallback: cola longitudinal alejándose de la pared en el mismo sector
         back = sector_sign * wall.normal
         back_h = back.copy()
         back_h[2] = 0.0
@@ -631,7 +613,6 @@ class MissionPlanner:
                 )
             ]
 
-        # Movimiento secuencial determinístico con rodeo coplanar (sin downwash) y cota finita
         steps: List[MissionStep] = []
         state = {k: v.copy() for k, v in current.items()}
         remaining = [nm for nm in names if float(np.linalg.norm(state[nm] - target[nm])) > 1e-4]
@@ -681,7 +662,6 @@ class MissionPlanner:
             )
             state = nxt
 
-        # Paso 0: igualar altura Z de todos simultáneamente al Z objetivo (evita downwash en transiciones)
         z_target_common = float(np.mean([target[nm][2] for nm in names]))
         grounded_obs = [
             np.array([float(gp[0]), float(gp[1]), z_target_common], dtype=float)
@@ -710,7 +690,6 @@ class MissionPlanner:
                 break
 
             moved = False
-            # 1) Intentar línea recta directa para algún dron pendiente
             for cand in list(remaining):
                 others = [state[o] for o in names if o != cand] + grounded_obs
                 if self._is_single_drone_segment_clear(state[cand], target[cand], others, wall, eff_clearance):
@@ -721,7 +700,6 @@ class MissionPlanner:
             if moved:
                 continue
 
-            # 2) Intentar rodeo coplanar continuo (sin frenar en el punto intermedio)
             for cand in list(remaining):
                 others = [state[o] for o in names if o != cand] + grounded_obs
                 if all(float(np.linalg.norm(target[cand] - op)) >= eff_clearance for op in others):
@@ -736,7 +714,6 @@ class MissionPlanner:
             if moved:
                 continue
 
-            # 3) Destino ocupado por otro dron (ciclo de permutación): estacionar temporalmente un dron bloqueante
             cand = remaining[0]
             blockers = [
                 o for o in names
@@ -765,7 +742,6 @@ class MissionPlanner:
                     remaining.append(mover)
                 continue
 
-            # Último recurso finito: mover directamente el primer pendiente para evitar bucle infinito
             _append_move(cand, target[cand], f'{description} ({cand})')
             remaining.remove(cand)
 
@@ -801,7 +777,6 @@ class MissionPlanner:
         )
         cross_d = self._window_crossing_standoff(win_center, wall)
         if abs(float(wall.normal[2])) <= 0.30 and num_drones >= 2:
-            # Alinea el centroide de formación con el punto medio de la fila india (single_file)
             d_sf = max(float(self.cfg.formation.single_file_spacing), self.cfg.formation.max_distance + 0.06)
             desired_dist = max(cross_d + r_form_n, cross_d + 0.5 * (num_drones - 1) * d_sf)
             desired = win_center + (sector_sign * desired_dist) * wall.normal
@@ -833,7 +808,6 @@ class MissionPlanner:
 
         waypoints: List[np.ndarray] = [goal_centroid]
         if not check_segment_wall_clearance(start_centroid, goal_centroid, wall, standoff):
-            # Intercala punto intermedio alejado de la pared en el mismo sector
             sector_s = wall.sector(start_centroid)
             mid = 0.5 * (start_centroid + goal_centroid)
             mid = self._safe_formation_centroid(mid, sector_s, wall, r_form, r_form_n=r_form_n)
@@ -869,11 +843,8 @@ class MissionPlanner:
         wall: WallWindowGeometry,
         avoid_xy_points: Sequence[np.ndarray] = (),
     ) -> Optional[Tuple[List[np.ndarray], float, List[np.ndarray], List[np.ndarray], List[float], List[float]]]:
-        """Construye un riel 3D suave compartido para cruce continuo en fila india (single_file).
-
-        Retorna (rail_pts, blend_radius, pre_slots, post_slots, u_starts, u_ends) con índice 0
-        correspondiente al líder (frente de la fila) y N-1 a la cola, o None si no es factible.
-        """
+        """Construye un riel 3D compartido para cruce continuo en fila india.
+        Retorna (rail_pts, blend_r, pre_slots, post_slots, u_starts, u_ends) o None."""
         env = self.cfg.environment
         to_sector = -from_sector
         d_sf = max(float(self.cfg.formation.single_file_spacing), self.cfg.formation.max_distance + 0.06)
@@ -897,7 +868,6 @@ class MissionPlanner:
 
         def _tail_endpoint(anchor: np.ndarray, sector_sign: int) -> Optional[np.ndarray]:
             n_dir = float(sector_sign) * wall.normal
-            # 1) Preferir riel completamente recto a lo largo del eje normal de la ventana
             cand_straight = anchor + tail_len * n_dir
             if (
                 is_within_environment(cand_straight, env, margin=env.planning_margin * 0.85)
@@ -906,7 +876,6 @@ class MissionPlanner:
                 and _segment_avoids_xy(anchor, cand_straight)
             ):
                 return cand_straight
-            # 2) Si el espacio recto no alcanza, curvar suavemente la cola en paralelo a la pared
             for lat_sign in (1.0, -1.0):
                 cand_bent = anchor + (tail_len + 0.16) * (lat_sign * u_horiz)
                 if (
@@ -932,13 +901,11 @@ class MissionPlanner:
         if rail.total_length <= tail_len + 0.10:
             return None
 
-        # Posiciones iniciales/finales en longitud de arco: todos recorren exactamente la misma distancia
         u_starts = [(num_drones - 1 - k) * d_sf for k in range(num_drones)]
         u_ends = [rail.total_length - k * d_sf for k in range(num_drones)]
         pre_slots = [rail.evaluate(u)[0] for u in u_starts]
         post_slots = [rail.evaluate(u)[0] for u in u_ends]
 
-        # Verificar seguridad geométrica sobre todo el cruce simultáneo
         min_pair_req = max(self.cfg.formation.transit_min_clearance, self.cfg.safety.min_inter_cf_distance + 0.10)
         for p in pre_slots:
             if from_sector * wall.signed_distance(p) < wall.planning_standoff - 0.01:
@@ -977,13 +944,8 @@ class MissionPlanner:
         wall: WallWindowGeometry,
         avoid_xy_points: Sequence[np.ndarray] = (),
     ) -> Optional[MissionStep]:
-        """Intenta una transición simultánea suave (1 solo paso) entre triángulo y fila india.
-
-        - `axial_first=True` (triángulo -> fila): cada dron se espacia primero a lo largo del eje
-          del riel (manteniendo su separación lateral) y luego converge al eje.
-        - `axial_first=False` (fila -> triángulo): cada dron se abre primero lateralmente
-          (manteniendo la separación longitudinal de la fila) y luego cierra el triángulo.
-        """
+        """Intenta una transición simultánea curva en un solo paso entre formación y fila india.
+        Si axial_first es True espacia primero sobre el eje del riel; si no, abre lateralmente."""
         names = list(current.keys())
         n = len(names)
         a_max = self.cfg.control.max_acceleration
@@ -1022,7 +984,6 @@ class MissionPlanner:
             blend_radius=blend_r,
         )
 
-        # Verificar seguridad completa sobre todo el paso simultáneo
         sector_ref = wall.sector(current[names[0]])
         for s in np.linspace(0.0, 1.0, 31):
             pos, _, _ = step.evaluate(float(s))
@@ -1054,14 +1015,8 @@ class MissionPlanner:
         avoid_xy_points: Sequence[np.ndarray] = (),
         post_heading: Optional[float] = None,
     ) -> Tuple[List[MissionStep], Dict[str, np.ndarray], np.ndarray, Dict[str, np.ndarray]]:
-        """Genera la secuencia completa de cruce por la VENTANA sin formación en 3D arbitrario.
-
-        - N = 1: cruce continuo sobre ArcLengthPath (p_entry -> t_v* -> p_exit).
-        - N >= 2 en pared vertical/rotada (|n_z| <= 0.30): cruce continuo simultáneo en
-          fila india (`single_file`) sobre un riel compartido con separación > 0.30 m.
-        - N >= 2 en pared inclinada o techo (|n_z| > 0.30): resguardo automático contra
-          downwash cruzando 1 a 1 con zonas de espera en semiplanos XY opuestos.
-        """
+        """Planifica el cruce por la ventana sin formación en cualquier orientación 3D.
+        Usa fila india simultánea en paredes verticales y cola anti-downwash en techo/inclinadas."""
         names = list(current.keys())
         n = len(names)
         to_sector = -from_sector
@@ -1113,7 +1068,6 @@ class MissionPlanner:
             c_post = self._staging_centroid_for_sector(win_center, to_sector, wall, n, r_form)
             return steps, state, c_post, {d0: np.zeros(3, dtype=float)}
 
-        # Estrategia principal (pared vertical o rotada en yaw): cruce simultáneo en fila india (single_file)
         single_file_plan = (
             self._build_single_file_rail(p_entry, p_exit, from_sector, n, wall, avoid_xy_points=avoid_xy_points)
             if abs(float(wall.normal[2])) <= 0.30
@@ -1123,7 +1077,6 @@ class MissionPlanner:
         if single_file_plan is not None:
             rail_pts, blend_r, pre_slots, post_slots, u_starts, u_ends = single_file_plan
 
-            # 1. Romper formación y enfilar simultáneamente sobre los slots iniciales del riel
             pre_assign, _ = optimal_slot_assignment(
                 state, pre_slots, min_clearance=self.cfg.formation.transit_min_clearance
             )
@@ -1153,8 +1106,6 @@ class MissionPlanner:
                 )
             state = {k: v.copy() for k, v in pre_assign.items()}
 
-            # 2. Cruce simultáneo continuo en fila india por el eje central de la ventana
-            # Asociar cada dron al índice de slot que ocupa en pre_slots (0 = líder, n-1 = cola)
             drone_slot_idx: Dict[str, int] = {}
             used_slots: set[int] = set()
             for nm in names:
@@ -1185,7 +1136,6 @@ class MissionPlanner:
             )
             state = nxt
         else:
-            # Resguardo automático anti-downwash para paredes inclinadas o de techo (|n_z| > 0.30)
             q_pre_slots = self._compute_queue_slots(p_entry, from_sector, n, wall)
             q_post_slots = self._compute_queue_slots(p_exit, to_sector, n, wall)
 
@@ -1246,7 +1196,6 @@ class MissionPlanner:
                 )
                 state = nxt
 
-        # 3. Rearmado de formación en sector destino (c_post)
         eff_post_heading = (
             self._formation_heading(float(to_sector) * wall.normal)
             if post_heading is None
@@ -1303,7 +1252,6 @@ class MissionPlanner:
         origins = self.resolve_origins(wall, measured_poses)
         target_centroid_raw = self.resolve_target_centroid()
 
-        # Validaciones previas de factibilidad
         for nm, orig in origins.items():
             if not is_within_environment(orig, self.cfg.environment, margin=0.0):
                 raise ValueError(f'ORIGEN de {nm} fuera del ENTORNO: {orig.tolist()}')
@@ -1339,7 +1287,6 @@ class MissionPlanner:
 
         steps: List[MissionStep] = []
 
-        # Despegue controlado a z_takeoff sobre origen (sin formación)
         start_ground = {k: origins[k].copy() for k in names}
         takeoff_hover = {
             k: np.array([origins[k][0], origins[k][1], z_takeoff], dtype=float) for k in names
@@ -1361,7 +1308,6 @@ class MissionPlanner:
         )
         state = {k: v.copy() for k, v in takeoff_hover.items()}
 
-        # Armado de formación inicial en el sector de origen (N >= 2)
         c_start_desired = np.array([origin_centroid[0], origin_centroid[1], z_cruise], dtype=float)
         c_start = self._safe_formation_centroid(c_start_desired, origin_sector, wall, r_form, r_form_n=r_form_n)
 
@@ -1404,7 +1350,6 @@ class MissionPlanner:
 
         c_goal = self._safe_formation_centroid(target_centroid_raw, target_sector, wall, r_form, r_form_n=r_form_n)
 
-        # Tramo de ida hacia el objetivo
         if not crosses_wall:
             cruise_steps, state = self._plan_formation_cruise(
                 stage=MissionStage.CRUISE_OUT_1,
@@ -1459,7 +1404,6 @@ class MissionPlanner:
             )
             steps.extend(cruise2)
 
-        # Permanencia estable en objetivo (2 s)
         steps.append(
             MissionStep(
                 stage=MissionStage.DWELL_TARGET,
@@ -1474,7 +1418,6 @@ class MissionPlanner:
             )
         )
 
-        # Tramo de retorno hacia el origen
         if not crosses_wall:
             ret_steps, state = self._plan_formation_cruise(
                 stage=MissionStage.CRUISE_RET_1,
@@ -1537,7 +1480,6 @@ class MissionPlanner:
             )
             steps.extend(ret2)
 
-        # Salida de formación y posicionamiento sobre cada origen antes de aterrizar
         steps.extend(
             self._make_transition_steps(
                 stage=MissionStage.BREAK_FOR_LAND,
@@ -1551,7 +1493,6 @@ class MissionPlanner:
         )
         state = {k: v.copy() for k, v in takeoff_hover.items()}
 
-        # Aterrizaje controlado en origen (sin formación)
         steps.append(
             _build_step(
                 stage=MissionStage.LAND,
@@ -1610,7 +1551,6 @@ class MissionPlanner:
         if _clears_grounded(base):
             return base
 
-        # Desplazar hacia la ventana (manteniendo standoff de pared) y/o lateralmente lejos de grounded
         toward_wall = -sector_sign * wall.normal.copy()
         toward_wall[2] = 0.0
         if np.linalg.norm(toward_wall) > 1e-6:
@@ -1689,13 +1629,8 @@ class MissionPlanner:
         origins: Dict[str, np.ndarray],
         target_centroid_raw: np.ndarray,
     ) -> MissionPlan:
-        """Plan progresivo balanceado de batería.
-
-        - Para N = 3: ronda 1 (cf1, aterriza al volver), ronda 2 (cf2 + cf3 en formación,
-          esperan en hover), ronda 3 (despega cf1 y vuelan los 3 en formación). Así cada
-          dron ejecuta exactamente 2 rondas.
-        - Para N = 2: ronda 1 (cf1), ronda 2 (cf1 + cf2).
-        """
+        """Plan progresivo balanceado en rondas sucesivas (1 -> 2 -> 3 CFs).
+        En N=3 reparte las rondas para que cada dron vuele exactamente dos ciclos."""
         names = self.cfg.mission.active_drones
         n = len(names)
         origin_centroid_all = np.mean(np.array([origins[k] for k in names]), axis=0)
@@ -1739,7 +1674,6 @@ class MissionPlanner:
             next_active = set(rounds[round_idx]) if round_idx < len(rounds) else set(active)
             land_after_round = [nm for nm in active if nm not in next_active]
 
-            # 1. Despegue controlado de los drones que se incorporan en esta ronda
             if joining:
                 takeoff_start = {nm: full_state[nm].copy() for nm in names}
                 takeoff_end = {nm: full_state[nm].copy() for nm in names}
@@ -1766,7 +1700,6 @@ class MissionPlanner:
                 full_state = {nm: takeoff_end[nm].copy() for nm in names}
                 airborne.update(joining)
 
-            # 2. Subestado activo para la ronda actual
             sub_state = {nm: full_state[nm].copy() for nm in active}
             r_form_k = formation_circumradius(k, self.cfg.formation) if k >= 2 else 0.0
             active_orig_centroid = np.mean(np.array([origins[nm] for nm in active]), axis=0)
@@ -1777,7 +1710,6 @@ class MissionPlanner:
 
             sub_steps: List[MissionStep] = []
             if k == 1 and crosses_wall:
-                # Vuelo continuo sin paradas intermedias para 1 CF (despegue -> ventana -> objetivo y retorno)
                 d0 = active[0]
                 win_c = wall.safe_crossing_center(self.cfg.mission.min_flight_altitude, self.cfg.environment)
                 cross_d = self._window_crossing_standoff(win_c, wall)
@@ -1923,7 +1855,6 @@ class MissionPlanner:
             )
             final_c_goal = c_goal_k
 
-            # 3. Ida hacia OBJETIVO (cruzando ventana si corresponde)
             if not crosses_wall:
                 c_out, sub_state = self._plan_formation_cruise(
                     stage=MissionStage.CRUISE_OUT_1,
@@ -1982,7 +1913,6 @@ class MissionPlanner:
                 )
                 sub_steps.extend(c2)
 
-            # 4. Permanencia estable 2.0 s en OBJETIVO
             sub_steps.append(
                 MissionStep(
                     stage=MissionStage.DWELL_TARGET,
@@ -1997,7 +1927,6 @@ class MissionPlanner:
                 )
             )
 
-            # 5. Retorno hacia sector ORIGEN (cruzando ventana si corresponde)
             if not crosses_wall:
                 r_all, sub_state = self._plan_formation_cruise(
                     stage=MissionStage.CRUISE_RET_1,
@@ -2041,7 +1970,6 @@ class MissionPlanner:
                 )
                 sub_steps.extend(cross_ret)
 
-                # Punto de espera seguro lejos del próximo dron a despegar
                 c_hold_k = self._safe_centroid_away_from_grounded(
                     c_start_k, origin_sector, wall, r_form_k, grounded_pts, k, heading_override=heading_ret
                 )
@@ -2098,7 +2026,6 @@ class MissionPlanner:
             for nm in active:
                 full_state[nm] = sub_state[nm].copy()
 
-        # 6. Al completar la última ronda (N drones), posicionamiento a 0.50 m sobre cada ORIGEN y aterrizaje
         takeoff_hover_all = {
             nm: np.array([origins[nm][0], origins[nm][1], z_takeoff], dtype=float) for nm in names
         }

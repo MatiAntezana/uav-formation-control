@@ -164,7 +164,6 @@ class SafetyNode(Node):
             if self._lab_estop_pub is not None:
                 self._lab_estop_pub.publish(Empty())
 
-            # Defensa en profundidad: ordena aterrizaje inmediato una sola vez (evita saturar la radio)
             self.backend.emergency_land_all(self.drone_names)
 
     def _on_timer(self) -> None:
@@ -175,8 +174,6 @@ class SafetyNode(Node):
             return
         if not self._poses:
             return
-        # Si el propio timer sufrio un freno del SO (> 100 ms), ceder un ciclo para que
-        # rclpy drene primero los callbacks de pose pendientes antes de evaluar el watchdog.
         if prev_t is not None and (now - prev_t) > 0.10 and not self.monitor.triggered:
             return
         ev = self.monitor.check(

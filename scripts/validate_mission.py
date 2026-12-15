@@ -1,17 +1,6 @@
 #!/usr/bin/env python3
-"""Script de validación integral de simulación TP2 (Niveles 1, 2, 3 + E-Stop).
-
-Ejecuta la simulación en lazo cerrado para:
-  - Nivel 1 (1 CF)
-  - Nivel 2 (2 CFs en formación)
-  - Nivel 3 (3 CFs en formación)
-  - Nivel 3 con pared rotada 30° en SE(3)
-  - Los 4 disparadores obligatorios de parada de emergencia
-
-Guarda las métricas cuantitativas en `evidence/validation_summary.json` y
-genera gráficos de trayectorias 3D, alturas Z(t) y distancias inter-CF d_ij(t)
-en `evidence/`.
-"""
+"""Validación de simulación para Niveles 1–3, pared rotada y casos de E-stop.
+Guarda métricas y gráficos en evidence/."""
 
 from __future__ import annotations
 
@@ -25,7 +14,6 @@ matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 import numpy as np
 
-# Asegura import directo sin necesidad de overlay si se corre desde el repo
 REPO_ROOT = Path(__file__).resolve().parents[1]
 PKG_ROOT = REPO_ROOT / 'ros_ws' / 'src' / 'Grupo4' / 'tp2_uav_nav'
 if str(PKG_ROOT) not in sys.path:
@@ -145,7 +133,6 @@ def plot_mission(res: Dict[str, object], out_path: Path) -> None:
     fig = plt.figure(figsize=(14, 5.2), dpi=140)
     colors = ['#1f77b4', '#ff7f0e', '#9467bd']
 
-    # 1. Vista 3D de trayectorias + pared + ventana
     ax3d = fig.add_subplot(1, 3, 1, projection='3d')
     w: WallWindowGeometry = res['wall']
     theta = np.linspace(0, 2 * np.pi, 60)
@@ -169,7 +156,6 @@ def plot_mission(res: Dict[str, object], out_path: Path) -> None:
     ax3d.set_title(f'{res["scenario"]} — Trayectoria 3D')
     ax3d.legend(loc='upper left', fontsize=8)
 
-    # 2. Altura Z(t)
     ax_z = fig.add_subplot(1, 3, 2)
     times = res['times']
     for idx, (nm, pts) in enumerate(res['trajs'].items()):
@@ -181,13 +167,11 @@ def plot_mission(res: Dict[str, object], out_path: Path) -> None:
     ax_z.grid(True, alpha=0.3)
     ax_z.legend(fontsize=8)
 
-    # 3. Distancias inter-CF d_ij(t)
     ax_d = fig.add_subplot(1, 3, 3)
     pair_hist: Dict[str, List[float]] = res['pair_hist']
     if pair_hist:
         for k, vals in pair_hist.items():
             ax_d.plot(times, vals, linewidth=1.5, label=k)
-        # Sombrear regiones donde la formación está activa
         in_form = np.array(res['in_form_hist'], dtype=bool)
         ax_d.fill_between(times, 0.25, 0.30, where=in_form, color='green', alpha=0.18, label='Banda formacion [0.25, 0.30] m')
         ax_d.axhline(0.25, color='green', linestyle='--', linewidth=1.0)

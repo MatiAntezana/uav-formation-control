@@ -162,7 +162,6 @@ class VizNode(Node):
         env = self.cfg.environment
         markers: List[Marker] = []
 
-        # Anillo circular de la VENTANA en ambas caras de la PARED
         ring = Marker()
         ring.header.frame_id = self.cfg.topics.frame_id
         ring.header.stamp = stamp
@@ -186,7 +185,6 @@ class VizNode(Node):
                 ring.points.append(_pt(pts[k + 1]))
         markers.append(ring)
 
-        # Malla de la PARED con agujero circular (anillo radial recortado al ENTORNO)
         wall_mesh = Marker()
         wall_mesh.header.frame_id = self.cfg.topics.frame_id
         wall_mesh.header.stamp = stamp
@@ -219,7 +217,6 @@ class VizNode(Node):
                     [env.x_min, env.y_min, env.z_min],
                     [env.x_max, env.y_max, env.z_max],
                 )
-                # Dos triángulos por sector anular
                 wall_mesh.points.extend([_pt(p_in0), _pt(p_out0), _pt(p_out1)])
                 wall_mesh.points.extend([_pt(p_in0), _pt(p_out1), _pt(p_in1)])
         markers.append(wall_mesh)
@@ -229,7 +226,6 @@ class VizNode(Node):
         stamp = self.get_clock().now().to_msg()
         arr = MarkerArray()
         self._viz_tick += 1
-        # Publica la caja del entorno y la malla de la pared a 1 Hz (no 10 Hz) para no sobrecargar RViz2/DDS
         if self._viz_tick == 1 or self._viz_tick % 10 == 0:
             arr.markers.append(self._make_environment_box(stamp))
             arr.markers.extend(self._make_wall_markers(stamp))
@@ -240,7 +236,6 @@ class VizNode(Node):
             (0.75, 0.35, 1.0),
         ]
 
-        # Drones y estelas
         for idx, name in enumerate(self.drone_names):
             r, g, b = palette[idx % len(palette)]
             if name in self._poses:
@@ -287,7 +282,6 @@ class VizNode(Node):
                 tm.points = [_pt(q) for q in trail]
                 arr.markers.append(tm)
 
-        # Enlaces de distancia entre CFs
         pairs = pairwise_distances(self._poses)
         fcfg = self.cfg.formation
         scfg = self.cfg.safety
@@ -311,7 +305,6 @@ class VizNode(Node):
             line.points = [_pt(self._poses[a]), _pt(self._poses[b])]
             arr.markers.append(line)
 
-        # Marcador de OBJETIVO actual (se actualiza en vivo con 2D Goal Pose / Publish Point)
         if self._target_centroid is not None:
             tc = self._target_centroid
             tgt = Marker()
@@ -342,7 +335,6 @@ class VizNode(Node):
             tlbl.text = f'OBJETIVO ({tc[0]:.2f}, {tc[1]:.2f}, {tc[2]:.2f})'
             arr.markers.append(tlbl)
 
-        # HUD de estado
         hud = Marker()
         hud.header.frame_id = self.cfg.topics.frame_id
         hud.header.stamp = stamp

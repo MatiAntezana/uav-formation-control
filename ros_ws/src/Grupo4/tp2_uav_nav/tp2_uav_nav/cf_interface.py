@@ -82,7 +82,6 @@ class SimTopicBackend(CrazyflieBackend):
         if mode in ('position', 'go_to'):
             self.cmd_position(cmd.name, cmd.position, yaw=cmd.yaw)
         else:
-            # 'velocity' y 'full_state' en el simulador usan velocidad en marco global
             self.cmd_velocity(cmd.name, cmd.velocity, yaw_rate=0.0)
 
     def takeoff(self, name: str, target_height: float, duration: float) -> None:
@@ -138,13 +137,7 @@ class SimTopicBackend(CrazyflieBackend):
 
 
 class Crazyswarm2Backend(CrazyflieBackend):
-    """Adaptador para Crazyswarm2 (crazyflie_interfaces / crazyflie_py en ROS 2).
-
-    Usa los tópicos/servicios estándar de Crazyswarm2 (`/{name}/takeoff`, `/{name}/land`,
-    `/{name}/go_to`, `/{name}/cmd_position`, `/{name}/cmd_velocity_world`,
-    `/{name}/cmd_full_state`). Si el entorno no tiene `crazyflie_interfaces` instalado,
-    degrada limpiamente a los tópicos ROS 2 estándar de `SimTopicBackend`.
-    """
+    """Adaptador para crazyflie_interfaces en ROS 2 (con fallback a SimTopicBackend)."""
 
     def __init__(self, node: Node, cfg: TP2Config, drone_names: Sequence[str]) -> None:
         self._node = node
@@ -218,12 +211,8 @@ class Crazyswarm2Backend(CrazyflieBackend):
         callback: Callable[[], None],
         force: bool = False,
     ) -> None:
-        """Devuelve el control al High-Level Commander antes de ejecutar un servicio HL.
-
-        Envía NotifySetpointsStop(remain_valid_millisecs=0) y encadena `callback` en la
-        respuesta del future con un temporizador de respaldo de 50 ms (ejecuta una sola vez)
-        para evitar condiciones de carrera con el firmware del Crazyflie.
-        """
+        """Envía NotifySetpointsStop(0) antes de ejecutar un servicio de alto nivel.
+        Usa la respuesta del future con un timer de respaldo de 50 ms."""
         if not self._has_cs2:
             callback()
             return
@@ -278,8 +267,6 @@ class Crazyswarm2Backend(CrazyflieBackend):
         if cmd.name in self._estop_sent:
             return
 
-        # Dron inactivo (DONE o esperando en tierra en progressive_join):
-        # no enviar setpoints; si estaba en streaming, aterrizar limpiamente una sola vez.
         if not cmd.active:
             if self._streaming_low_level.get(cmd.name, False) and not self._land_sent.get(cmd.name, False):
                 self._land_sent[cmd.name] = True

@@ -1,8 +1,4 @@
-"""Launch del stack completo de navegación TP2 (planificador + seguidor + seguridad + viz).
-
-Se utiliza tanto en vuelo real (apuntando a `params_real.yaml`) como junto a un
-simulador externo.
-"""
+"""Launch del stack de navegación TP2 (planificador, seguidor, seguridad y viz)."""
 
 from pathlib import Path
 

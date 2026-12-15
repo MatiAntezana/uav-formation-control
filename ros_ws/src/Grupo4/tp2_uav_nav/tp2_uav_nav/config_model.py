@@ -24,42 +24,40 @@ class EnvironmentConfig:
 
 @dataclass
 class WallWindowConfig:
-    """Parámetros geométricos de la PARED virtual y la VENTANA cilíndrica."""
+    """Parámetros geométricos de la pared y la ventana cilíndrica."""
 
-    wall_thickness: float = 0.10          # Delta_P [m]
-    wall_clearance: float = 0.25          # D_P [m] respecto del plano de la pared
-    window_radius: float = 0.35           # r_v [m]
-    window_safety_margin: float = 0.08    # Margen radial interno al cruzar la ventana
-    wall_normal_axis: str = 'x'           # Eje local de R_v que indica la normal ('x', 'y', 'z')
-    cf_collision_radius: float = 0.05     # Radio físico aproximado de un Crazyflie (~4.6 cm)
-    # Pose por defecto de T_v (usada por el simulador o si se configura estática)
+    wall_thickness: float = 0.10
+    wall_clearance: float = 0.25
+    window_radius: float = 0.35
+    window_safety_margin: float = 0.08
+    wall_normal_axis: str = 'x'
+    cf_collision_radius: float = 0.05
     default_window_xyz: Tuple[float, float, float] = (0.0, 0.0, 1.0)
     default_window_quat_xyzw: Tuple[float, float, float, float] = (0.0, 0.0, 0.0, 1.0)
 
 
 @dataclass
 class MissionConfig:
-    """Parámetros de la misión de ida y vuelta y niveles de dificultad."""
+    """Parámetros de la misión de ida y vuelta."""
 
-    level: int = 1                        # 1, 2 o 3 aeronaves
+    level: int = 1
     drone_names: List[str] = field(default_factory=lambda: ['cf1', 'cf2', 'cf3'])
-    min_flight_altitude: float = 0.50     # Altura mínima de vuelo [m]
-    takeoff_altitude: float = 0.52        # Altura objetivo de despegue sobre ORIGEN (>= 0.50 m) [m]
-    cruise_altitude: float = 0.90         # Altura nominal de crucero [m] (>= min_flight_altitude)
-    dwell_time: float = 2.0               # Permanencia estable en OBJETIVO [s]
-    takeoff_hold_time: float = 0.4        # Estabilización breve al alcanzar 0.50 m
+    min_flight_altitude: float = 0.50
+    takeoff_altitude: float = 0.52
+    cruise_altitude: float = 0.90
+    dwell_time: float = 2.0
+    takeoff_hold_time: float = 0.4
     use_initial_pose_as_origin: bool = False
-    # Soporta centroide único o lista explícita por dron
     origin_centroid: Tuple[float, float, float] = (-1.1, 0.0, 0.0)
     target_centroid: Tuple[float, float, float] = (1.1, 0.0, 0.90)
     origins: Optional[List[Tuple[float, float, float]]] = None
     targets: Optional[List[Tuple[float, float, float]]] = None
-    ground_spacing: float = 0.40          # Separación inicial en piso cuando se autogeneran orígenes
-    position_tolerance: float = 0.035     # Tolerancia de llegada a waypoint / objetivo [m]
-    landing_z_threshold: float = 0.05     # Altura a partir de la cual se considera aterrizado [m]
-    auto_start: bool = True               # Iniciar misión automáticamente al recibir poses + T_v
-    progressive_join: bool = False        # Modo progresivo: 1 CF -> suma 2do -> suma 3ro en ciclos sucesivos
-    target_duration: float = 0.0          # Tiempo objetivo total de misión [s] (0.0 = mínimo factible)
+    ground_spacing: float = 0.40
+    position_tolerance: float = 0.035
+    landing_z_threshold: float = 0.05
+    auto_start: bool = True
+    progressive_join: bool = False
+    target_duration: float = 0.0
 
     @property
     def active_drones(self) -> List[str]:
@@ -72,39 +70,39 @@ class MissionConfig:
 
 @dataclass
 class FormationConfig:
-    """Parámetros del vuelo en formación y maniobras de cruce."""
+    """Parámetros del vuelo en formación y cruce por ventana."""
 
-    min_distance: float = 0.25            # Distancia mínima exigida en formación [m]
-    max_distance: float = 0.30            # Distancia máxima exigida en formación [m]
-    nominal_distance: float = 0.275       # Distancia objetivo (centro de la banda [0.25, 0.30])
-    heading_rad: float = 0.0              # Orientación horizontal base de la formación [rad]
-    single_file_spacing: float = 0.40     # Separación en fila india al cruzar la ventana (> max_distance) [m]
-    queue_lateral_spacing: float = 0.38   # Separación lateral en cola (fallback para paredes de techo/inclinadas)
-    window_standoff_extra: float = 0.12   # Margen adicional de staging respecto a la pared [m]
-    transit_min_clearance: float = 0.24   # Distancia mínima entre trayectorias de transición [m]
+    min_distance: float = 0.25
+    max_distance: float = 0.30
+    nominal_distance: float = 0.275
+    heading_rad: float = 0.0
+    single_file_spacing: float = 0.40
+    queue_lateral_spacing: float = 0.38
+    window_standoff_extra: float = 0.12
+    transit_min_clearance: float = 0.24
 
 
 @dataclass
 class ControlConfig:
-    """Parámetros del generador de perfiles y seguidor de trayectorias."""
+    """Parámetros del seguidor y los perfiles de velocidad."""
 
-    rate_hz: float = 50.0                 # Frecuencia del lazo de control [Hz]
-    control_mode: str = 'velocity'        # 'velocity', 'position', 'full_state', 'go_to'
-    open_loop: bool = False               # True: referencias por tiempo sin feedback externo ni consenso
-    open_loop_settle_time: float = 0.30   # Tiempo breve de asentamiento en transiciones clave [s]
-    use_high_level_takeoff_land: bool = False  # True: usa servicios takeoff/land de Crazyswarm2
-    high_level_land_height: float = 0.02  # Altura objetivo del servicio land en hardware real [m]
-    max_velocity: float = 0.45            # Velocidad máxima en crucero [m/s]
-    formation_max_velocity: float = 0.35  # Velocidad máxima en formación [m/s]
-    window_max_velocity: float = 0.35     # Velocidad máxima cruzando la ventana [m/s]
-    takeoff_speed: float = 0.35           # Velocidad vertical de despegue [m/s]
-    landing_speed: float = 0.30           # Velocidad vertical de aterrizaje [m/s]
-    max_acceleration: float = 0.60        # Aceleración máxima de perfil [m/s^2]
-    kp_pos: float = 2.6                   # Ganancia proporcional de posición [1/s]
-    k_formation: float = 2.2              # Ganancia de consenso entre pares en formación [1/s]
-    k_sync: float = 12.0                  # Regulación de avance temporal ante rezago [1/m]
-    sync_deadband: float = 0.012          # Banda muerta de error para sincronización [m]
-    position_lookahead_dt: float = 0.10   # Horizonte para modo 'position' [s]
+    rate_hz: float = 50.0
+    control_mode: str = 'velocity'
+    open_loop: bool = False
+    open_loop_settle_time: float = 0.30
+    use_high_level_takeoff_land: bool = False
+    high_level_land_height: float = 0.02
+    max_velocity: float = 0.45
+    formation_max_velocity: float = 0.35
+    window_max_velocity: float = 0.35
+    takeoff_speed: float = 0.35
+    landing_speed: float = 0.30
+    max_acceleration: float = 0.60
+    kp_pos: float = 2.6
+    k_formation: float = 2.2
+    k_sync: float = 12.0
+    sync_deadband: float = 0.012
+    position_lookahead_dt: float = 0.10
 
 
 @dataclass
@@ -112,21 +110,21 @@ class SafetyConfig:
     """Parámetros del monitor de seguridad y parada de emergencia."""
 
     rate_hz: float = 50.0
-    pose_timeout_sec: float = 0.20        # E-stop si no hay pose durante > 0.2 s
-    tv_timeout_sec: float = 0.0           # Si > 0, exige actualización periódica de T_v
-    min_inter_cf_distance: float = 0.15   # E-stop si distancia entre CFs < 0.15 m
+    pose_timeout_sec: float = 0.20
+    tv_timeout_sec: float = 0.0
+    min_inter_cf_distance: float = 0.15
     check_downwash: bool = True
-    downwash_xy_radius: float = 0.18      # Radio horizontal de estela del rotor [m]
-    downwash_z_delta: float = 0.08        # Diferencia mínima en Z para considerar apilamiento [m]
+    downwash_xy_radius: float = 0.18
+    downwash_z_delta: float = 0.08
     check_min_altitude_in_cruise: bool = True
-    min_altitude_margin: float = 0.05     # Margen de tolerancia por debajo de 0.50 m antes de E-stop
-    wall_collision_margin: float = 0.0    # Margen extra sobre Delta_P/2 + cf_collision_radius
-    ground_z_tolerance: float = 0.0       # Tolerancia bajo z_min en piso por ruido de Mocap [m]
+    min_altitude_margin: float = 0.05
+    wall_collision_margin: float = 0.0
+    ground_z_tolerance: float = 0.0
 
 
 @dataclass
 class TopicsConfig:
-    """Esquema parametrizable de tópicos ROS 2 (permite remapping en vuelo real)."""
+    """Nombres de tópicos y backend activo."""
 
     frame_id: str = 'world'
     pose_topic_template: str = '/{name}/pose'
@@ -140,21 +138,21 @@ class TopicsConfig:
     emergency_reason_topic: str = '/tp2/emergency_reason'
     mission_status_topic: str = '/tp2/mission_status'
     reference_topic: str = '/tp2/references'
-    lab_estop_empty_topic: str = ''       # Opcional: tópico std_msgs/Empty (ej. /parada_emergencia)
-    lab_reference_topic_template: str = ''  # Opcional: PointStamped por dron (ej. /tp/{name}/referencia)
-    backend: str = 'sim'                  # 'sim', 'crazyswarm2', 'cflib'
+    lab_estop_empty_topic: str = ''
+    lab_reference_topic_template: str = ''
+    backend: str = 'sim'
 
 
 @dataclass
 class SimConfig:
-    """Parámetros del simulador 3D multi-Crazyflie."""
+    """Parámetros del simulador 3D."""
 
     rate_hz: float = 100.0
     pose_publish_hz: float = 50.0
     wall_publish_hz: float = 10.0
-    tau_velocity: float = 0.10            # Constante de tiempo de primer orden de velocidad [s]
-    max_speed: float = 1.2                # Límite físico del simulador [m/s]
-    position_noise_std: float = 0.002     # Ruido gaussiano en pose medida [m]
+    tau_velocity: float = 0.10
+    max_speed: float = 1.2
+    position_noise_std: float = 0.002
     seed: int = 42
 
 
@@ -192,7 +190,6 @@ def config_from_dict(raw: Dict[str, Any]) -> TP2Config:
     cfg = TP2Config()
     if not raw:
         return cfg
-    # Soporta formato ROS 2 (`/**: {ros__parameters: {...}}`) o plano
     if '/**' in raw and isinstance(raw['/**'], dict):
         raw = raw['/**'].get('ros__parameters', raw)
     elif 'ros__parameters' in raw and isinstance(raw['ros__parameters'], dict):

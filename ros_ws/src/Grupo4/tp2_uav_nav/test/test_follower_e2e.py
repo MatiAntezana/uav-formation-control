@@ -1,12 +1,4 @@
-"""Tests de simulación cerrada end-to-end (Simulador 3D + Planner + Follower + Safety).
-
-Valida en lazo cerrado con inercia de velocidad y ruido de medición:
-- Nivel 1 (1 CF), Nivel 2 (2 CFs en formación) y Nivel 3 (3 CFs en formación).
-- Banda estricta de formación [0.25, 0.30] m durante todo tramo de formación.
-- Cero colisiones con pared, cero salidas del entorno, cero violaciones de downwash.
-- Permanencia >= 2.0 s en OBJETIVO y aterrizaje final en ORIGEN.
-- Respuesta ante inyección de las 4 fallas obligatorias de E-stop.
-"""
+"""Tests end-to-end del simulador, planificador, seguidor y seguridad."""
 
 import numpy as np
 import pytest
@@ -70,7 +62,6 @@ def run_closed_loop_sim(
         if out.stage == MissionStage.DWELL_TARGET:
             dwell_max = max(dwell_max, out.dwell_elapsed)
 
-        # Registrar métricas reales (ground truth del simulador)
         gt = {nm: sim.states[nm].position.copy() for nm in plan.drone_names}
         for _, _, d in pairwise_distances(gt):
             all_pair_dists.append(d)
@@ -128,7 +119,6 @@ def test_e2e_levels_1_2_3_complete_without_violations(level: int):
     assert MissionStage.WINDOW_CROSS_RET in res['visited_stages']
     assert MissionStage.LAND in res['visited_stages']
 
-    # Todos aterrizaron en sus orígenes
     for nm, orig in res['origins'].items():
         final_p = res['final_positions'][nm]
         assert final_p[2] <= 0.05
@@ -176,7 +166,6 @@ def test_e2e_emergency_stop_triggers_land_all(fault_spec: str, expected_code: Em
     res = run_closed_loop_sim(cfg, wall, fault_at_sec=3.0, fault_spec=fault_spec, max_time=25.0)
     assert res['emergency'].triggered
     assert res['emergency'].code == expected_code
-    # Todas las aeronaves aterrizaron tras el E-stop
     for nm, p in res['final_positions'].items():
         assert p[2] <= 0.05, f'{nm} no aterrizo tras E-stop ({expected_code}): z={p[2]}'
 

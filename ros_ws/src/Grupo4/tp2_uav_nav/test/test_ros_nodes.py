@@ -93,7 +93,6 @@ def test_ros_safety_node_triggers_estop_on_out_of_bounds(ros_context):
     exe.add_node(probe)
 
     try:
-        # Publica T_v y una pose fuera del ENTORNO (x = 2.5 > 2.0)
         wall_msg = PoseStamped()
         wall_msg.header.frame_id = 'world'
         wall_msg.pose.position.z = 1.0

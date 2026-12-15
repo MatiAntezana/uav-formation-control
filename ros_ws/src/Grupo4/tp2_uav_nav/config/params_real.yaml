@@ -1,6 +1,4 @@
-# Configuración base para vuelos reales con Crazyflie en laboratorio (UdeSA / linar-gs, TP2).
-# Lee poses de drones y ventana en tiempo real desde Mocap (/vrpn_mocap/*).
-# Ajustar target_centroid, level y geometría si cambian durante el turno de vuelo.
+# Configuracion para vuelo real en laboratorio (Crazyswarm2 + Mocap)
 
 environment:
   x_min: -2.0
@@ -12,56 +10,56 @@ environment:
   planning_margin: 0.22
 
 wall_window:
-  wall_thickness: 0.10          # Delta_P [m]
-  wall_clearance: 0.25          # D_P [m]
-  window_radius: 0.2286         # Radio real del aro ventana1 (diametro 0.4572 m / 18")
-  window_safety_margin: 0.06    # Margen radial interno (r_eff = 0.1686 m)
-  wall_normal_axis: "x"         # Confirmado por /ra_tp_juez (ventana_eje_normal: x)
+  wall_thickness: 0.10
+  wall_clearance: 0.25
+  window_radius: 0.2286
+  window_safety_margin: 0.06
+  wall_normal_axis: "x"
   cf_collision_radius: 0.055
   default_window_xyz: [0.0, 0.0, 1.0]
   default_window_quat_xyzw: [0.0, 0.0, 0.0, 1.0]
 
 mission:
-  level: 1                      # Comenzar siempre con Nivel 1 (1 CF), luego 2 y 3
+  level: 1
   drone_names: ["cf1", "cf2", "cf3"]
   min_flight_altitude: 0.50
-  takeoff_altitude: 0.58        # >= 0.50 m sobre el pad real (z0 ~ 0.06 m)
-  cruise_altitude: 1.10         # Alineado con altura real de Ventana1 (~1.15 m)
+  takeoff_altitude: 0.58
+  cruise_altitude: 1.10
   dwell_time: 2.0
   takeoff_hold_time: 0.6
-  use_initial_pose_as_origin: true   # Captura ORIGEN real (x, y, z0) desde Mocap en piso
+  use_initial_pose_as_origin: true
   origin_centroid: [0.44, -0.41, 0.0]
-  target_centroid: [-1.15, -0.40, 1.10]  # Lado opuesto (-X) a cf1 (+X); invertir X si cf1 parte en -X
+  target_centroid: [-1.15, -0.40, 1.10]
   ground_spacing: 0.45
   position_tolerance: 0.045
-  landing_z_threshold: 0.06     # Medido relativo a la altura inicial del pad (origin_z)
-  auto_start: false             # En laboratorio iniciar explícitamente vía /tp2/start_mission
-  progressive_join: false       # Cambiar a true para incorporación progresiva 1 -> 2 -> 3 CFs
-  target_duration: 0.0          # Tiempo objetivo total de misión [s] (0.0 = mínimo factible)
+  landing_z_threshold: 0.06
+  auto_start: false
+  progressive_join: false
+  target_duration: 0.0
 
 formation:
   min_distance: 0.25
   max_distance: 0.30
-  nominal_distance: 0.29        # Margen extra entre hélices dentro de [0.25, 0.30] m
+  nominal_distance: 0.29
   heading_rad: 0.0
-  single_file_spacing: 0.40     # Separación en fila india al cruzar la ventana (> 0.30 m) [m]
+  single_file_spacing: 0.40
   queue_lateral_spacing: 0.40
   window_standoff_extra: 0.15
   transit_min_clearance: 0.25
 
 control:
-  rate_hz: 25.0                 # 25 Hz evita saturar el Crazyradio con 3 drones simultáneos
-  control_mode: "full_state"    # Modo canónico de Mellinger (pos+vel+acc): elimina overshoot
-  open_loop: true               # Referencias temporales; el controlador interno del CF cierra el lazo
-  open_loop_settle_time: 0.65   # Asentamiento tras despegue, formación y transiciones [s]
-  use_high_level_takeoff_land: true   # Usa /cfX/takeoff y /cfX/land con notify_setpoints_stop(0)
-  high_level_land_height: 0.02  # Altura objetivo del servicio /cfX/land [m]
-  max_velocity: 0.28            # Velocidad suave con full_state (~60 s de misión total) [m/s]
+  rate_hz: 25.0
+  control_mode: "full_state"
+  open_loop: true
+  open_loop_settle_time: 0.65
+  use_high_level_takeoff_land: true
+  high_level_land_height: 0.02
+  max_velocity: 0.28
   formation_max_velocity: 0.28
   window_max_velocity: 0.26
   takeoff_speed: 0.25
   landing_speed: 0.20
-  max_acceleration: 0.45        # Aceleración suave para frenados sin overshoot [m/s^2]
+  max_acceleration: 0.45
   kp_pos: 2.0
   k_formation: 1.8
   k_sync: 16.0
@@ -79,12 +77,12 @@ safety:
   check_min_altitude_in_cruise: true
   min_altitude_margin: 0.06
   wall_collision_margin: 0.01
-  ground_z_tolerance: 0.05      # Tolera ruido de Mocap en piso hasta z = z_min - 0.05 m
+  ground_z_tolerance: 0.05
 
 topics:
   frame_id: "world"
-  pose_topic_template: "/tp2/mocap/{name}/pose"   # Publicado a 120 Hz por mocap_bridge_node desde /poses
-  wall_transform_topic: "/tp2/wall/pose"          # Publicado a 120 Hz por mocap_bridge_node (Ventana1)
+  pose_topic_template: "/tp2/mocap/{name}/pose"
+  wall_transform_topic: "/tp2/wall/pose"
   cmd_velocity_topic_template: "/{name}/cmd_velocity_world"
   cmd_position_topic_template: "/{name}/cmd_position"
   cmd_full_state_topic_template: "/{name}/cmd_full_state"
@@ -94,8 +92,8 @@ topics:
   emergency_reason_topic: "/tp2/emergency_reason"
   mission_status_topic: "/tp2/mission_status"
   reference_topic: "/tp2/references"
-  lab_estop_empty_topic: ""     # Vacío en pruebas (E-stop software aterriza suave; corte en cfgs estop serve)
-  lab_reference_topic_template: "/tp/{name}/referencia"  # Referencia PointStamped para /ra_tp_juez
+  lab_estop_empty_topic: ""
+  lab_reference_topic_template: "/tp/{name}/referencia"
   backend: "crazyswarm2"
 
 sim:
