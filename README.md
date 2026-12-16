@@ -1,5 +1,24 @@
 # TP2 - Navegación Autónoma y Vuelo en Formación (Crazyflie)
 
+---
+
+<table>
+  <tr>
+    <td width="36%" align="center" valign="middle">
+      <img src="https://raw.githubusercontent.com/MatiAntezana/CarRacing/main/image.png" alt="University of San Andres logo" width="320" />
+    </td>
+    <td width="64%" valign="top">
+      <h2>TP2: Navegación Autónoma y Vuelo en Formación (Crazyflie)</h2>
+      <p><strong>Materia:</strong> Robótica Avanzada</p>
+      <p><strong>Institución:</strong> Universidad de San Andrés, Argentina</p>
+      <p><strong>Carrera:</strong> Ingeniería en Inteligencia Artificial</p>
+      <p><strong>Año académico:</strong> 5° año</p>
+    </td>
+  </tr>
+</table>
+
+---
+
 Grupo 4: Matias Luciano Antezana, Ignacio Schuemer y Segundo Santos Torrado.
 
 Paquete ROS 2 Jazzy (`ros_ws/src/Grupo4/tp2_uav_nav`) para navegación autónoma, vuelo en formación (1 a 3 Crazyflies) y supervisión de seguridad según la [consigna](tp2-uav.pdf).
